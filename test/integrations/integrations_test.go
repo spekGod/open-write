@@ -3,6 +3,7 @@ package integrations_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -105,5 +106,84 @@ func TestReadmeLinksIntegrations(t *testing.T) {
 		if !strings.Contains(readFile(t, f), "integrations.md") {
 			t.Errorf("%s does not link to integrations.md", f)
 		}
+	}
+}
+
+// runSync runs scripts/sync-integrations.sh in root (the repo, or a copy of it).
+func runSync(t *testing.T, root string, check bool) (string, int) {
+	t.Helper()
+	args := []string{filepath.Join(root, "scripts", "sync-integrations.sh")}
+	if check {
+		args = append(args, "--check")
+	}
+	cmd := exec.Command("sh", args...)
+	cmd.Env = append(os.Environ(), "OPEN_WRITE_ROOT="+root)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run sync: %v", err)
+	}
+	return string(out), code
+}
+
+// copyRepoSubset copies what the generator reads and writes into a temp root.
+func copyRepoSubset(t *testing.T) string {
+	t.Helper()
+	src, dst := repoRoot(t), t.TempDir()
+	for _, dir := range []string{"scripts", "skills", "integrations", ".claude"} {
+		filepath.Walk(filepath.Join(src, dir), func(p string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
+			rel, _ := filepath.Rel(src, p)
+			if info.IsDir() {
+				return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+			}
+			b, _ := os.ReadFile(p)
+			return os.WriteFile(filepath.Join(dst, rel), b, info.Mode())
+		})
+	}
+	return dst
+}
+
+func TestSyncCheckClean(t *testing.T) {
+	if out, code := runSync(t, repoRoot(t), true); code != 0 {
+		t.Fatalf("--check on the repo exited %d:\n%s", code, out)
+	}
+}
+
+func TestSyncCheckDetectsStale(t *testing.T) {
+	root := copyRepoSubset(t)
+	skill := filepath.Join(root, "skills", "open-write", "SKILL.md")
+	b, _ := os.ReadFile(skill)
+	os.WriteFile(skill, append(b, []byte("\n- A new rule.\n")...), 0o644)
+	out, code := runSync(t, root, true)
+	if code != 1 {
+		t.Fatalf("--check exited %d, want 1:\n%s", code, out)
+	}
+	if !strings.Contains(out, ".claude/skills/open-write/SKILL.md") {
+		t.Errorf("--check did not name the stale file:\n%s", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, ".claude", "skills", "open-write", "SKILL.md")); strings.Contains(string(got), "A new rule") {
+		t.Error("--check must not write")
+	}
+}
+
+func TestSyncIdempotent(t *testing.T) {
+	root := copyRepoSubset(t)
+	skill := filepath.Join(root, "skills", "open-write", "SKILL.md")
+	b, _ := os.ReadFile(skill)
+	os.WriteFile(skill, append(b, []byte("\n- A new rule.\n")...), 0o644)
+	if out, code := runSync(t, root, false); code != 0 {
+		t.Fatalf("sync exited %d:\n%s", code, out)
+	}
+	if out, code := runSync(t, root, true); code != 0 {
+		t.Fatalf("--check after sync exited %d:\n%s", code, out)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, ".claude", "skills", "open-write", "SKILL.md"))
+	if !strings.Contains(string(got), "A new rule") {
+		t.Error("sync did not update the generated copy")
 	}
 }

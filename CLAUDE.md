@@ -57,7 +57,7 @@ A command flows `internal/cli` -> `batch` (parse and schema-check) -> `ops` (pla
 - Development is test-first with the `/tdd` skill (red before green, vertical slices, tests only at agreed seams). Changes stay surgical; do not over-complicate.
 - Any ambiguity or question goes to the user, who has the final say. Do not assume.
 - Do not push, merge or open PRs unless asked. Do not fix issues a review finds until the user says which. Never enable auto-merge.
-- Behaviour changes need the docs updated in the same change: `README.md`, `docs/reference.md`, `docs/agents.md`, and `skills/open-write/SKILL.md`. The skill exists in three copies that must stay byte-identical (`cmp`): `skills/open-write/SKILL.md`, `.claude/skills/open-write/SKILL.md`, `~/.claude/skills/open-write/SKILL.md`. Run doc examples against a fresh binary before committing them.
+- Behaviour changes need the docs updated in the same change: `README.md`, `docs/reference.md`, `docs/agents.md`, and `skills/open-write/SKILL.md`. `skills/open-write/SKILL.md` is the canonical skill: edit only that, then run `scripts/sync-integrations.sh` to regenerate `.claude/skills/open-write/SKILL.md` and the per-agent files under `integrations/` (`--check` lists stale ones, and `go test` fails if any are). The user-level copy `~/.claude/skills/open-write/SKILL.md` is outside the repo: keep it byte-identical by hand (`cmp`). Run doc examples against a fresh binary before committing them.
 - macOS shell: BSD `sed -i ''` (no `0,/re/`); zsh `echo` mangles `\n`. Use `python3` heredocs for multi-edit changes in scripts.
 - Commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
