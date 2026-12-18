@@ -64,5 +64,8 @@ body | emit integrations/copilot/.github/copilot-instructions.md
 
 # Hooks.
 hook .claude/hooks/use-open-write.sh hook-claude.sh
+hook integrations/codex/.codex/hooks/use-open-write.sh hook-codex.sh
+hook integrations/gemini/hooks/use-open-write.sh hook-gemini.sh
+hook integrations/copilot/.github/hooks/use-open-write.sh hook-copilot.sh
 
 [ "$stale" = 0 ] || { echo "run scripts/sync-integrations.sh to regenerate" >&2; exit 1; }

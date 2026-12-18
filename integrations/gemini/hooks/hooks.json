@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace|run_shell_command",
+        "hooks": [
+          {
+            "name": "open-write-reminder",
+            "type": "command",
+            "command": "sh \"${extensionPath}/hooks/use-open-write.sh\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

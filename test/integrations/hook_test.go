@@ -78,7 +78,12 @@ func TestClaudeHookNotInstalled(t *testing.T) {
 }
 
 // hookScripts lists every generated hook script; tasks 6 to 9 add the agents' own.
-var hookScripts = []string{claudeHook}
+var hookScripts = []string{
+	claudeHook,
+	"integrations/codex/.codex/hooks/use-open-write.sh",
+	"integrations/gemini/hooks/use-open-write.sh",
+	"integrations/copilot/.github/hooks/use-open-write.sh",
+}
 
 func TestHookScriptsGenerated(t *testing.T) {
 	for _, rel := range hookScripts {
@@ -94,5 +99,144 @@ func TestHookScriptsExecutable(t *testing.T) {
 		if err != nil || info.Mode()&0o111 == 0 {
 			t.Errorf("%s must exist and be executable (err=%v)", rel, err)
 		}
+	}
+}
+
+// agentHook describes one agent's hook for the shared behaviour tests. The
+// payloads follow the shapes in that vendor's hooks documentation.
+type agentHook struct {
+	name, script string
+	writes       []string // payloads for a raw file write (an edit tool, an apply_patch, a shell redirect)
+	reads        []string // payloads that must stay silent
+	owCommand    string   // a shell call that already uses open-write
+	want         []string // substrings every reminder must contain
+	notWant      []string // substrings a reminder must not contain
+}
+
+var agentHooks = []agentHook{
+	{
+		name: "codex", script: "integrations/codex/.codex/hooks/use-open-write.sh",
+		writes: []string{
+			`{"hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch"}}`,
+			`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hi > a.txt"}}`,
+		},
+		reads:     []string{`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"}}`},
+		owCommand: `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"open-write apply <<'JSON'\n{\"ops\":[]}\nJSON"}}`,
+		want:      []string{`"hookEventName":"PreToolUse"`, `"additionalContext"`},
+	},
+	{
+		name: "gemini", script: "integrations/gemini/hooks/use-open-write.sh",
+		writes: []string{
+			`{"hook_event_name":"AfterTool","tool_name":"write_file","tool_input":{"file_path":"a.txt","content":"x"},"tool_response":{"llmContent":"ok"}}`,
+			`{"hook_event_name":"AfterTool","tool_name":"replace","tool_input":{"file_path":"a.txt","old_string":"a","new_string":"b"}}`,
+			`{"hook_event_name":"AfterTool","tool_name":"run_shell_command","tool_input":{"command":"echo hi > a.txt"}}`,
+		},
+		reads:     []string{`{"hook_event_name":"AfterTool","tool_name":"read_file","tool_input":{"file_path":"a.txt"}}`},
+		owCommand: `{"hook_event_name":"AfterTool","tool_name":"run_shell_command","tool_input":{"command":"open-write apply <<'JSON'\n{\"ops\":[]}\nJSON"}}`,
+		want:      []string{`"hookEventName":"AfterTool"`, `"additionalContext"`},
+	},
+	{
+		name: "copilot", script: "integrations/copilot/.github/hooks/use-open-write.sh",
+		writes: []string{
+			`{"sessionId":"s","timestamp":1,"cwd":"/x","toolName":"edit","toolArgs":"{\"path\":\"a.txt\"}"}`,
+			`{"sessionId":"s","timestamp":1,"cwd":"/x","toolName":"bash","toolArgs":"{\"command\":\"echo hi > a.txt\"}"}`,
+		},
+		reads:     []string{`{"sessionId":"s","timestamp":1,"cwd":"/x","toolName":"view","toolArgs":"{\"path\":\"a.txt\"}"}`},
+		owCommand: `{"sessionId":"s","timestamp":1,"cwd":"/x","toolName":"bash","toolArgs":"{\"command\":\"open-write apply <<'JSON'\\n{}\\nJSON\"}"}`,
+		want:      []string{`"additionalContext"`},
+		notWant:   []string{"hookSpecificOutput"},
+	},
+}
+
+func TestAgentHookReminderOnFileWrite(t *testing.T) {
+	for _, h := range agentHooks {
+		for _, p := range h.writes {
+			out, code := runHook(t, h.script, p, true)
+			if code != 0 {
+				t.Errorf("%s: exit %d on %s", h.name, code, p)
+			}
+			for _, w := range h.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("%s: output lacks %s for %s: %q", h.name, w, p, out)
+				}
+			}
+			for _, w := range h.notWant {
+				if strings.Contains(out, w) {
+					t.Errorf("%s: output must not contain %s: %q", h.name, w, out)
+				}
+			}
+			if strings.Count(strings.TrimSpace(out), "\n") != 0 {
+				t.Errorf("%s: output must be one line of JSON, got %q", h.name, out)
+			}
+		}
+	}
+}
+
+func TestAgentHookSilentOnRead(t *testing.T) {
+	for _, h := range agentHooks {
+		for _, p := range h.reads {
+			if out, code := runHook(t, h.script, p, true); code != 0 || out != "" {
+				t.Errorf("%s: want silence and exit 0 for %s, got %d %q", h.name, p, code, out)
+			}
+		}
+	}
+}
+
+func TestAgentHookOpenWriteCommand(t *testing.T) {
+	for _, h := range agentHooks {
+		if out, code := runHook(t, h.script, h.owCommand, true); code != 0 || out != "" {
+			t.Errorf("%s: a command that uses open-write must not be flagged, got %d %q", h.name, code, out)
+		}
+	}
+}
+
+func TestAgentHookGarbage(t *testing.T) {
+	for _, h := range agentHooks {
+		for _, p := range []string{"", "not json", "{", `{"tool_name":`, `{"toolName":`} {
+			if out, code := runHook(t, h.script, p, true); code != 0 || out != "" {
+				t.Errorf("%s: payload %q: want silence and exit 0, got %d %q", h.name, p, code, out)
+			}
+		}
+	}
+}
+
+func TestAgentHookNotInstalled(t *testing.T) {
+	for _, h := range agentHooks {
+		out, code := runHook(t, h.script, h.writes[0], false)
+		if code != 0 || !strings.Contains(out, "not installed") {
+			t.Errorf("%s: want the install hint and exit 0, got %d %q", h.name, code, out)
+		}
+		for _, w := range h.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: the install hint must keep the agent's output shape; lacks %s: %q", h.name, w, out)
+			}
+		}
+	}
+}
+
+func TestHookConfigsReferenceScripts(t *testing.T) {
+	for rel, must := range map[string][]string{
+		"integrations/codex/.codex/hooks.json":               {"use-open-write.sh", "PreToolUse", "apply_patch", "Bash"},
+		"integrations/gemini/hooks/hooks.json":               {"use-open-write.sh", "AfterTool", "write_file", "run_shell_command"},
+		"integrations/copilot/.github/hooks/open-write.json": {"use-open-write.sh", "postToolUse"},
+	} {
+		cfg := readFile(t, rel)
+		for _, m := range must {
+			if !strings.Contains(cfg, m) {
+				t.Errorf("%s lacks %q", rel, m)
+			}
+		}
+	}
+}
+
+func TestCursorHasNoHookDocumented(t *testing.T) {
+	doc := readFile(t, "docs/integrations.md")
+	_, cursor, _ := strings.Cut(doc, "\n## Cursor")
+	cursor, _, _ = strings.Cut(cursor, "\n## GitHub Copilot")
+	if !strings.Contains(cursor, "no Cursor reminder hook is shipped") {
+		t.Error("the Cursor section must say that no reminder hook is shipped")
+	}
+	if _, err := os.Stat(filepath.Join(repoRoot(t), "integrations/cursor/.cursor/hooks.json")); err == nil {
+		t.Error("no Cursor hook may be shipped until its non-blocking reminder is confirmed")
 	}
 }
