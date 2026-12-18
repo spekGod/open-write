@@ -1,6 +1,6 @@
 # Multi-agent support: design
 
-Status: draft for approval. Date: 2026-12-18.
+Status: approved by the maintainer. Date: 2026-12-18.
 
 ## Intent
 
