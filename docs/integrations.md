@@ -53,6 +53,8 @@ args = ["mcp"]
 
 Codex runs hooks from `hooks.json` or a `[hooks]` table in `config.toml`, in `~/.codex/` or, for a trusted project, `.codex/`. A `PreToolUse` hook gets the tool call on stdin (`tool_name` is `Bash` for shell commands and `apply_patch` for file edits) and may print `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"..."}}`, which adds text for the model without blocking the call. Hooks must be reviewed and trusted with `/hooks` before they run. Exit code 2 blocks, so an open-write hook always exits 0.
 
+`integrations/codex/.codex/` ships `hooks.json` and `hooks/use-open-write.sh`: copy both into your project's `.codex/` (merge `hooks.json` into an existing one), then trust them with `/hooks`. The hook reminds on `apply_patch` and on shell commands that write files, and stays silent on anything that already uses open-write.
+
 Verified 2026-12-18 against [hooks](https://learn.chatgpt.com/docs/hooks), [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md) (parts of these pages were read as a summary; the `additionalContext` behaviour needs a run on a real Codex install).
 
 ## Gemini CLI
@@ -83,6 +85,8 @@ A project's stdio servers only connect in a folder you have trusted. An extensio
 ### Hook
 
 Hooks live under `"hooks"` in `settings.json`, or in `hooks/hooks.json` inside an extension. The write tools are `write_file` and `replace`, and shell commands are `run_shell_command`. A `BeforeTool` hook cannot add context for the model without blocking: its output fields are a decision, a reason and replacement arguments. An `AfterTool` hook can append `hookSpecificOutput.additionalContext` to the tool result, so a reminder can follow a raw write but cannot precede it. Output must be only the JSON on stdout, and exit code 2 blocks.
+
+The extension in `integrations/gemini/` ships an `AfterTool` reminder: `hooks/hooks.json` and `hooks/use-open-write.sh`. It follows a raw `write_file`, `replace` or shell write rather than preceding it, and it never blocks. Install the extension with `gemini extensions install <path>` or `gemini extensions link <path>`.
 
 Verified 2026-12-18 against [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/), [MCP servers](https://geminicli.com/docs/tools/mcp-server/), [extensions](https://geminicli.com/docs/extensions/reference/), [hooks](https://geminicli.com/docs/hooks/reference/) and [tools](https://geminicli.com/docs/reference/tools/) (the `gemini mcp add` syntax and the layout of an extension's `hooks/hooks.json` were not confirmed).
 
@@ -150,5 +154,7 @@ VS Code's older `.vscode/mcp.json` uses the key `servers` with the same fields (
 ### Hook
 
 Hooks go in `.github/hooks/*.json` (repository), `~/.copilot/hooks/` (user) or a `hooks` key in `.github/copilot/settings.json`. VS Code, the Copilot app and Copilot CLI share the format. A `preToolUse` hook can only allow, deny or ask, so it cannot carry a reminder. A `postToolUse` hook can print `{"additionalContext":"..."}`, which is appended to the tool result for the model, so a reminder can follow a raw write but cannot precede it. A `preToolUse` hook that exits non-zero denies the call.
+
+`integrations/copilot/.github/hooks/` ships a `postToolUse` reminder: `open-write.json` and `use-open-write.sh`. Copy both into the same place in your repository (merge into an existing hooks file if you have one). It follows a raw edit or shell write rather than preceding it, and it never blocks.
 
 Verified 2026-12-18 against [hooks (VS Code)](https://code.visualstudio.com/docs/agent-customization/hooks), [hooks reference (GitHub)](https://docs.github.com/en/copilot/reference/hooks-reference), [custom instructions](https://code.visualstudio.com/docs/agent-customization/custom-instructions), [instruction support](https://docs.github.com/en/copilot/reference/custom-instructions-support) and [MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) (the field names inside a shell or edit tool call were not confirmed).

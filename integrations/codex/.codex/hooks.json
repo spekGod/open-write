@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/use-open-write.sh\"",
+            "statusMessage": "Checking for raw file writes",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "type": "command",
+        "command": "sh .github/hooks/use-open-write.sh",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}
