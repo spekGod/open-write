@@ -364,3 +364,35 @@ func TestParseAppendAndPrepend(t *testing.T) {
 		expectOne(t, `{"ops":[{"op":"`+name+`","content":"x"}]}`, result.MissingField)
 	}
 }
+
+func TestParseWordAndRegex(t *testing.T) {
+	const pre = `{"ops":[{"op":"replace","path":"a","old":"x","new":"y"`
+	b, errs := Parse(strings.NewReader(pre + `,"word":true,"regex":true}]}`))
+	if len(errs) != 0 || !b.Ops[0].Word || !b.Ops[0].Regex {
+		t.Fatalf("word/regex = %v/%v, errs %+v", b.Ops[0].Word, b.Ops[0].Regex, errs)
+	}
+	expectOne(t, pre+`,"word":"yes"}]}`, result.InvalidField)
+	expectOne(t, pre+`,"regex":null}]}`, result.InvalidField)
+	expectOne(t, pre+`,"word":true,"ws_tolerant":true}]}`, result.InvalidField)
+	expectOne(t, pre+`,"regex":true,"ws_tolerant":true}]}`, result.InvalidField)
+	expectOne(t, `{"ops":[{"op":"remove","path":"a","word":true}]}`, result.InvalidField)
+	expectOne(t, `{"ops":[{"op":"replace","path":"a","old":"(","new":"y","regex":true}]}`, result.InvalidField)
+}
+
+func TestParseReplaceGlob(t *testing.T) {
+	const pre = `{"ops":[{"op":"replace","old":"x","new":"y"`
+	b, errs := Parse(strings.NewReader(pre + `,"glob":"src/**/*.js"}]}`))
+	if len(errs) != 0 || b.Ops[0].Glob != "src/**/*.js" || b.Ops[0].Occurrence.Kind != edit.OccAll {
+		t.Fatalf("glob op = %+v, errs %+v; want glob kept and occurrence defaulting to all", b.Ops[0], errs)
+	}
+	b, errs = Parse(strings.NewReader(pre + `,"glob":"*.js","occurrence":"only"}]}`))
+	if len(errs) != 0 || b.Ops[0].Occurrence.Kind != edit.OccOnly {
+		t.Fatalf("explicit occurrence must win over the glob default: %+v %+v", b.Ops[0], errs)
+	}
+	expectOne(t, pre+`,"glob":"*.js","path":"a"}]}`, result.InvalidField)
+	expectOne(t, pre+`}]}`, result.MissingField)
+	expectOne(t, pre+`,"glob":""}]}`, result.InvalidField)
+	expectOne(t, pre+`,"glob":"[a"}]}`, result.InvalidField)
+	expectOne(t, `{"ops":[{"op":"remove","path":"a","glob":"*.js"}]}`, result.InvalidField)
+	expectOne(t, pre+`,"glob":"*.js","ws_tolerant":true}]}`, result.InvalidField)
+}

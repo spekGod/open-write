@@ -1,6 +1,6 @@
 # open-write reference
 
-This describes version `0.1.0` (milestones 1 to 4: whole-file ops, in-place edits including `ws_tolerant`, `append` and `prepend`, dry-run, shortcuts, undo and redo, the journal, locking and crash recovery, the config file, `help` and release binaries). The [design spec](superpowers/specs/2026-12-17-open-write-design.md) has the reasoning behind it.
+This describes version `0.1.0` (milestones 1 to 4: whole-file ops, in-place edits including `ws_tolerant`, `append` and `prepend`, whole-word, regex and glob `replace`, dry-run, shortcuts, undo and redo, the journal, locking and crash recovery, the config file, `help`, the MCP server and release binaries). The [design spec](superpowers/specs/2026-12-17-open-write-design.md) has the reasoning behind it.
 
 - [Commands](#commands)
 - [Batch format](#batch-format)
@@ -116,13 +116,17 @@ With no `ID` it lists the entries, newest first (by sequence number, not by id):
 
 `prev_hash` is absent for a created file and `new_hash` for a removed one. `--full` prints 64-character hashes. `restorable` is `false` only for a file whose previous content was over the stored-file limit (5 MiB by default). An unknown id is `journal_not_found`.
 
+### `open-write mcp`
+
+`open-write mcp [--root DIR]` runs a Model Context Protocol server on stdin and stdout, for agents that have no shell or want typed tools. It speaks protocol version `2025-06-18`, one JSON-RPC message per line, and exits when stdin closes. Tools: `apply` (the arguments are the batch, `{"ops":[...],"dry_run":bool}`), `undo` and `redo` (`id`, `force`, `dry_run`), `journal` (`id`, `full`), `hash` (`paths`, `lines` as `"A-B"`, `full`) and `help`. Each tool runs the matching command and returns its one JSON line as text; `isError` is true when the command failed (exit code not 0), so the agent reads the same `ok` and `errors[].code` as from the shell. `--root` is passed to every tool; without it the root is found from the server's working directory. Bad protocol input is a JSON-RPC error, not a tool result. The server writes nothing but protocol messages to stdout. Register it with `claude mcp add open-write -- open-write mcp`.
+
 ### `open-write version`
 
 Prints `{"ok":true,"version":"0.1.0"}`. `--version` is the same.
 
 ### `open-write help`
 
-Prints one JSON line describing the tool: `commands` (name, usage and summary, shortcuts included), `ops` (each op's summary and its `required` and `optional` fields; `a|b` means one of the two), `exit_codes`, `codes` (every error code) and `version`. The sets of command names, op names and error codes come from the same tables the commands run from, and tests fail if they drift; the usage strings, summaries and field lists are written by hand. `help` needs no workspace, reads no config (so it and `version` work even when `.open-write.json` is invalid) and writes nothing. Any argument is `invalid_field`.
+Prints one JSON line describing the tool: `commands` (name, usage and summary, shortcuts included), `ops` (each op's summary and its `required` and `optional` fields; `a|b` means one of the two), `exit_codes`, `fields` (the shape of every op field, such as `lines` being an array like `[3,5]`), `codes` (every error code) and `version`. The sets of command names, op names and error codes come from the same tables the commands run from, and tests fail if they drift; the usage strings, summaries and field lists are written by hand. `help` needs no workspace, reads no config (so it and `version` work even when `.open-write.json` is invalid) and writes nothing. Any argument is `invalid_field`.
 
 ### Bad invocations
 
@@ -187,16 +191,20 @@ Edit ops change part of an existing file in place. Nothing is rewritten that you
 
 | Op | Fields | What it does |
 |---|---|---|
-| `replace` | `old`, `new`, optional `occurrence` | Replaces the text `old` with `new`. `old` may span lines and may be as small as one character. |
+| `replace` | `path` or `glob`, `old`, `new`, optional `occurrence`, `word`, `regex` | Replaces the text `old` with `new`. `old` may span lines and may be as small as one character. |
 | `replace_range` | `lines`, `content`, a guard | Replaces lines `A` to `B` with `content`. Empty `content` deletes them. |
 | `delete_range` | `lines`, a guard | Deletes lines `A` to `B`. |
 | `insert_after` | `line`, `content`, a guard when `line` > 0 | Inserts `content` after line `N`. `line` 0 inserts at the top. |
 | `append` | `content` | Adds `content` at the end of the file, exactly as given. No guard. |
 | `prepend` | `content` | Adds `content` at the start of the file. No guard. |
 
-Extra fields: `if_hash` (whole-file guard, as for `overwrite`), `lines` (`[A, B]`, 1-based, `A <= B`), `line` (integer, 0 up to the line count), `range_hash` or `expect` (the line guard, below), `occurrence`, and `ws_tolerant` (`replace` only, boolean; see below). `replace_range` and `insert_after` take their text as `content` or `content_file` (exactly one, as for `create`). `replace` and `delete_range` take no content, `append` and `prepend` take `content` or `content_file` and optionally `if_hash` (and nothing else), and no edit op takes `mode`. Wrong or missing fields are `invalid_field` or `missing_field` (exit 2).
+Extra fields: `if_hash` (whole-file guard, as for `overwrite`), `lines` (`[A, B]`, 1-based, `A <= B`), `line` (integer, 0 up to the line count), `range_hash` or `expect` (the line guard, below), `occurrence`, and the `replace`-only fields `ws_tolerant`, `word`, `regex` (booleans) and `glob` (a string); see below. `replace_range` and `insert_after` take their text as `content` or `content_file` (exactly one, as for `create`). `replace` and `delete_range` take no content, `append` and `prepend` take `content` or `content_file` and optionally `if_hash` (and nothing else), and no edit op takes `mode`. Wrong or missing fields are `invalid_field` or `missing_field` (exit 2).
 
 **`replace` matching.** `old` is matched exactly, byte for byte, and must be non-empty. By default it must match exactly once. `occurrence` picks otherwise: a positive integer N (the Nth match, counted from 1, non-overlapping, left to right) or `"all"`. No match is `no_match`, with up to three `candidates` (`{line, text}`): windows of as many lines as `old` has, most similar first, listed only when reasonably similar (a Dice score of at least 0.3 on character pairs), so a multi-line `old` shows you the line that differs. An `occurrence` N larger than the number of matches is also `no_match`, with no candidates. More than one match without `occurrence` is `ambiguous_match`, with the matches as `{line, ctx}` (a line either side of each). At most 20 are listed; if there were more, `matches_total` says how many. `old` equal to `new` is allowed and changes nothing.
+
+**`word` and `regex`.** `"word": true` matches `old` as literal text only where the byte before and after it is not a letter, digit or underscore (an edge of `old` that is itself punctuation needs no check), so renaming `fmtPrice` leaves `myfmtPrice` alone. `"regex": true` reads `old` as a Go RE2 pattern with no implicit flags (`(?m)` and `(?s)` work inline); `$1`, `${name}` and `$$` in `new` expand from the match, and empty matches are ignored. With both, the pattern is wrapped in word boundaries. `occurrence` works as for literal text (default: exactly one match). An invalid pattern is `invalid_field`. Newlines in `old` and `new` take the line endings of a uniformly LF or CRLF file, as for any replace. Neither combines with `ws_tolerant` (`invalid_field`).
+
+**`glob`.** Instead of `path`, a `replace` may carry `glob`, such as `src/**/*.js`: one op edits every file the pattern matches. Segments use `path.Match` rules (`*`, `?`, `[a-z]`); a whole segment `**` matches any number of directories, and a trailing `**` matches every file below. The pattern is relative and may not contain `..`. Only files on disk at planning time match (not files an earlier op of the same batch creates). Deny-listed paths, symlinks, binary files, files over the size limit and files where `old` finds nothing are left alone without error; if no file qualifies the op fails with `no_match`. `occurrence` defaults to `"all"` here; an explicit `"only"` or number applies to each file and fails the whole batch (for example `ambiguous_match`, with that file's `path`) as usual. The result has one `files` entry per edited file, and the whole batch is still all or nothing, journaled as one entry.
 
 **`ws_tolerant`.** With `"ws_tolerant": true`, a `replace` whose `old` finds nothing exactly is retried line by line: leading and trailing spaces and tabs are ignored and each inner run of spaces and tabs counts as one space. The lines (blank ones included) must be equal, the match must be unique, and it covers whole lines (plus the final newline if `old` ends with one). Exact matching always goes first: one exact match is used as is, and several exact matches are still `ambiguous_match`. When the tolerant match was used, `new` is re-indented to the file's indentation (blank lines get none), and the file result carries `"fuzzy":true` and `"matched_lines":[A,B]`, the real lines it matched. `ws_tolerant` together with `occurrence` N or `"all"` is `invalid_field`; `"occurrence":"only"` is fine.
 
@@ -237,7 +245,7 @@ One-op commands for the common cases. Each builds a one-op batch and runs it thr
 | `create PATH` | the file content | `--root`, `--dry-run` |
 | `overwrite PATH` | the file content | `--root`, `--dry-run`, `--if-hash H` |
 | `remove PATH` | none | `--root`, `--dry-run`, `--if-hash H` |
-| `replace PATH` | JSON object: `old`, `new`, optionally `occurrence`, `if_hash` | `--root`, `--dry-run`, `--if-hash H` |
+| `replace PATH` | JSON object: `old`, `new`, optionally `occurrence`, `word`, `regex`, `if_hash` | `--root`, `--dry-run`, `--if-hash H` |
 | `insert PATH` | JSON object: `line`, `content`, `range_hash` or `expect` | `--root`, `--dry-run`, `--if-hash H` |
 | `delete-lines PATH` | none | `--lines A-B`, `--range-hash H`, `--root`, `--dry-run`, `--if-hash H` |
 | `replace-lines PATH` | the new lines | `--lines A-B`, `--range-hash H`, `--root`, `--dry-run`, `--if-hash H` |

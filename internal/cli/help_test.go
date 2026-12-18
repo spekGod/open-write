@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/spekGod/open-write/internal/batch"
@@ -61,7 +62,7 @@ func TestHelpGivesEveryCommandAndOpASummary(t *testing.T) {
 }
 
 func TestHelpListsEveryCommandAndShortcut(t *testing.T) {
-	want := []string{"apply", "hash", "help", "journal", "redo", "undo", "version"}
+	want := []string{"apply", "hash", "help", "journal", "mcp", "redo", "undo", "version"}
 	for name := range shortcuts {
 		want = append(want, name)
 	}
@@ -108,5 +109,39 @@ func TestHelpNeedsNoWorkspaceAndCreatesNothingAndTakesNoArguments(t *testing.T) 
 	}
 	if out, code := run(t, dir, "", "help", "extra"); code != 2 || firstCode(t, out) != "invalid_field" {
 		t.Errorf("help extra: exit %d: %s", code, out)
+	}
+}
+
+func TestHelpDescribesTheShapeOfEveryField(t *testing.T) {
+	m := helpOut(t)
+	fields, _ := m["fields"].(map[string]any)
+	if len(fields) == 0 {
+		t.Fatalf("help has no fields section: %v", m)
+	}
+	for _, o := range m["ops"].([]any) {
+		op := o.(map[string]any)
+		for _, key := range []string{"required", "optional"} {
+			list, _ := op[key].([]any)
+			for _, f := range list {
+				for _, name := range strings.Split(strings.SplitN(f.(string), " (", 2)[0], "|") {
+					if s, _ := fields[name].(string); s == "" {
+						t.Errorf("op %v lists field %q with no shape in help", op["op"], name)
+					}
+				}
+			}
+		}
+	}
+	if s, _ := fields["lines"].(string); !strings.Contains(s, "[3,5]") {
+		t.Errorf("lines shape = %q, want an array example like [3,5]", s)
+	}
+}
+
+func TestHelpSaysAppendEndsAnUnterminatedLine(t *testing.T) {
+	m := helpOut(t)
+	for _, o := range m["ops"].([]any) {
+		op := o.(map[string]any)
+		if op["op"] == "append" && !strings.Contains(op["summary"].(string), "newline") {
+			t.Errorf("append summary = %q, want it to mention the newline rule", op["summary"])
+		}
 	}
 }

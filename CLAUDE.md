@@ -48,6 +48,8 @@ A command flows `internal/cli` -> `batch` (parse and schema-check) -> `ops` (pla
 - **Journal** (`internal/journal`): `.open-write/journal/<id>/{meta.json,before/N}`, written before any file is touched. Entries are ordered by `Seq`, not id. A batch that changes nothing writes no entry (result `id` is `null`). Undo and redo are themselves journal entries.
 - **Config** (`internal/config`): `.open-write.json` is loaded in `cli.openJail` and travels on `fsx.Jail` (`Policy` plus `Limits`). An invalid config makes every workspace command exit 2; `version` and `help` read none.
 - **Output contract** (`internal/result`): one JSON line, stable error `Code`s (`result.Codes` must list every constant; a test enforces it), and exit codes 0 ok, 1 op validation, 2 bad input, 3 policy, 4 I/O/journal/lock, with precedence 4, 2, 3, 1.
+- **Pattern replace.** `replace` with `word`/`regex` goes through `edit.FindPattern`; `glob` is expanded by `ops.expandGlob` into one plain replace op per qualifying file on disk before planning, so everything after that is unchanged. `internal/glob` is the pure matcher.
+- **MCP** (`internal/mcp`) is a thin JSON-RPC layer: each tool builds an argv and runs `cli.Run` through a `Runner`, so a tool can never behave differently from its command. `cli.runMCP` owns stdout for protocol traffic.
 - **`help`** is built from the real tables (`batch.OpNames`, `shortcuts`, `result.Codes`); its usage strings, summaries and field lists are hand-written, so update `internal/cli/help.go` when an op, flag or command changes.
 
 ## Working rules for this repo
@@ -58,3 +60,17 @@ A command flows `internal/cli` -> `batch` (parse and schema-check) -> `ops` (pla
 - Behaviour changes need the docs updated in the same change: `README.md`, `docs/reference.md`, `docs/agents.md`, and `skills/open-write/SKILL.md`. The skill exists in three copies that must stay byte-identical (`cmp`): `skills/open-write/SKILL.md`, `.claude/skills/open-write/SKILL.md`, `~/.claude/skills/open-write/SKILL.md`. Run doc examples against a fresh binary before committing them.
 - macOS shell: BSD `sed -i ''` (no `0,/re/`); zsh `echo` mangles `\n`. Use `python3` heredocs for multi-edit changes in scripts.
 - Commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+
+## Releasing
+
+Only when the user asks, and never publish (tag, `gh release create`, push to a release) without being told to. Versions are plain semver without a `v` (the tag adds it). The user merges PRs; `main` needs a code-owner approval, so every step that changes files goes through a PR.
+
+1. Start from an up-to-date `main`, a clean tree, and `gofmt -l .`, `go vet ./...` and `go test -count=1 ./...` all clean.
+2. Get VERSION from the user if they did not give one. Do not guess it.
+3. In a release PR, set `version` in `.claude-plugin/plugin.json` to VERSION and update the install text in the docs if it names a version. Leave `Version = "0.1.0-dev"` in `internal/cli/cli.go`: the release script stamps the real version at build time.
+4. After that PR is merged, pull `main` and run `scripts/release.sh VERSION`. It refuses a dirty tree, builds the four binaries and `SHA256SUMS` into `dist/` (gitignored) and publishes nothing.
+5. Verify before offering to publish: `(cd dist && shasum -c SHA256SUMS)`, and the build for this machine prints VERSION from `version`.
+6. Report what was built and the exact `git tag` and `gh release create vVERSION dist/* --repo spekGod/open-write` commands, with short release notes, and wait for the user to say publish.
+7. After publishing, check the release lists all four binaries and `SHA256SUMS`. Rebuild `~/.local/bin/open-write` only if the user asks.
+
+The Claude Code plugin is the repository root: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `skills/` and `hooks/`. Run `claude plugin validate .` after changing any of them, and keep the skill's three copies byte-identical.

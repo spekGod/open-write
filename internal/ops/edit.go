@@ -98,6 +98,8 @@ func (t target) resolveReplace() ([]edit.Edit, *[2]int, *result.Error) {
 				lines = &l
 			}
 		}
+	} else if t.op.Word || t.op.Regex {
+		return t.resolvePattern(old)
 	} else {
 		spans, e = edit.Find(t.data, old, t.op.Occurrence)
 	}
@@ -110,6 +112,21 @@ func (t target) resolveReplace() ([]edit.Edit, *[2]int, *result.Error) {
 		edits[i] = edit.Edit{Span: sp, Repl: []byte(repl), OpIndex: t.idx}
 	}
 	return edits, lines, nil
+}
+
+// resolvePattern is resolveReplace for word and regex matching. The replacement is expanded from
+// the raw new text first, then given the file's line endings.
+func (t target) resolvePattern(old string) ([]edit.Edit, *[2]int, *result.Error) {
+	hits, e := edit.FindPattern(t.data, old, t.op.New, t.op.Occurrence, edit.Mode{Word: t.op.Word, Regex: t.op.Regex})
+	if e != nil {
+		e.Op, e.Path = &t.idx, t.op.Path
+		return nil, nil, e
+	}
+	edits := make([]edit.Edit, len(hits))
+	for i, h := range hits {
+		edits[i] = edit.Edit{Span: h.Span, Repl: []byte(t.conv(h.Repl)), OpIndex: t.idx}
+	}
+	return edits, nil, nil
 }
 
 func (t target) resolveRange(payload []byte) ([]edit.Edit, *result.Error) {

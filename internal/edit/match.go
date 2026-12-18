@@ -35,8 +35,8 @@ const maxMatches = 20
 
 // Find returns the spans of old in data selected by occ.
 func Find(data []byte, old string, occ Occurrence) ([]Span, *Err) {
-	if occ.Kind == OccNth && occ.N < 1 {
-		return nil, &Err{Code: result.InvalidField, Msg: "occurrence must be 1 or more"}
+	if e := badOccurrence(occ); e != nil {
+		return nil, e
 	}
 	var all []Span
 	for off := 0; ; {
@@ -50,6 +50,27 @@ func Find(data []byte, old string, occ Occurrence) ([]Span, *Err) {
 	if len(all) == 0 {
 		return nil, &Err{Code: result.NoMatch, Msg: "old text not found", Candidates: candidates(data, old)}
 	}
+	idx, e := choose(data, all, occ)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]Span, len(idx))
+	for i, j := range idx {
+		out[i] = all[j]
+	}
+	return out, nil
+}
+
+// badOccurrence rejects an Nth occurrence below 1.
+func badOccurrence(occ Occurrence) *Err {
+	if occ.Kind == OccNth && occ.N < 1 {
+		return &Err{Code: result.InvalidField, Msg: "occurrence must be 1 or more"}
+	}
+	return nil
+}
+
+// choose returns the indexes of the matches in all (at least one) that occ selects.
+func choose(data []byte, all []Span, occ Occurrence) ([]int, *Err) {
 	if occ.Kind == OccOnly && len(all) > 1 {
 		e := &Err{Code: result.AmbiguousMatch, Msg: "old text matches several times; use occurrence or add context"}
 		if len(all) > maxMatches {
@@ -63,9 +84,13 @@ func Find(data []byte, old string, occ Occurrence) ([]Span, *Err) {
 		if occ.N > len(all) {
 			return nil, &Err{Code: result.NoMatch, Msg: "old text has fewer occurrences than requested"}
 		}
-		return []Span{all[occ.N-1]}, nil
+		return []int{occ.N - 1}, nil
 	}
-	return all, nil
+	idx := make([]int, len(all))
+	for i := range idx {
+		idx[i] = i
+	}
+	return idx, nil
 }
 
 // matchesOf describes each span by its line and surrounding lines.
