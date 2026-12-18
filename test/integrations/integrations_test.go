@@ -325,3 +325,23 @@ func TestReadmeCoversAgentSupport(t *testing.T) {
 		}
 	}
 }
+
+func TestReadmeBannerAndStructure(t *testing.T) {
+	readme := readFile(t, "README.md")
+	const img = "docs/images/open-write-banner.png"
+	if !strings.Contains(readme, `src="`+img+`"`) {
+		t.Errorf("README.md does not show %s", img)
+	}
+	png, err := os.ReadFile(filepath.Join(repoRoot(t), img))
+	if err != nil || !strings.HasPrefix(string(png), "\x89PNG") {
+		t.Errorf("%s must exist and be a PNG (err=%v)", img, err)
+	}
+	for _, h := range []string{"## Features", "### Safe writes", "### Editing", "### Built for agents", "## Status"} {
+		if !strings.Contains(readme, "\n"+h+"\n") {
+			t.Errorf("README.md lacks the heading %q", h)
+		}
+	}
+	if !strings.Contains(readme, `href="#install"`) {
+		t.Error("README.md lacks the quick-links row")
+	}
+}

@@ -1,22 +1,43 @@
-# open-write
+<p align="center">
+  <img src="docs/images/open-write-banner.png" alt="open-write: let your AI agent edit files without wrecking your repo" width="100%">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#safety-model">Safety model</a> ·
+  <a href="docs/integrations.md">Integrations</a> ·
+  <a href="docs/reference.md">Reference</a>
+</p>
 
 A small command-line tool that lets AI agents create, overwrite, edit in place and remove files safely, from a shell.
 
 Agents that edit files with heredocs, `sed` and `echo >` run into quoting bugs, silent clobbering and half-written batches. open-write takes a batch of file operations as JSON on stdin, checks all of it before writing anything, applies it atomically, keeps an undo journal, and answers with one line of JSON.
 
-- **No quoting problems.** Content travels as JSON strings or is read from files, never from command-line arguments.
+## Features
+
+### Safe writes
+
 - **All or nothing.** Every op is validated first. If any fails, nothing is written. If a write fails part-way, the batch is rolled back.
 - **Guarded edits.** An optional `if_hash` makes an op fail if the file changed since the agent last looked. Line edits must carry a guard on the lines they change.
-- **In-place edits.** Replace text (down to a single character, optionally ignoring whitespace differences with `ws_tolerant`), replace or delete line ranges, insert after a line, append or prepend. Line numbers always refer to the file as it was before the batch.
-- **Renames across files.** `replace` takes `word` (whole words only), `regex` (capture groups in `new`) and `glob` (`src/**/*.js`), so one op renames an identifier everywhere, still all or nothing and undoable.
-- **MCP server.** `open-write mcp` serves the same commands as tools to agents without a shell.
-- **Other agents.** Ready-made instruction files, MCP config and reminder hooks for Codex, Gemini CLI, Cursor and GitHub Copilot, kept in sync with the Claude skill.
-- **Dry run.** `--dry-run` returns a unified diff per file and writes nothing.
 - **Contained.** Paths stay inside a workspace root. `.git`, `.env` and open-write's own files are off limits. Symlinks are never followed.
 - **Always journaled, and undoable.** Each applied batch is recorded under `.open-write/journal/`, in git repositories or not. `undo` and `redo` walk back and forward through it, refusing if a file changed since; `journal` lists it. The newest 50 entries are kept.
 - **Safe under crashes and concurrency.** Writers take a workspace lock; a batch interrupted by a crash is rolled back by the next writer without touching newer work.
-- **Configurable.** An optional `.open-write.json` adds allow and deny patterns and changes the size and journal limits. `open-write help` prints the whole command, op and error-code surface as one line of JSON.
+
+### Editing
+
+- **In-place edits.** Replace text (down to a single character, optionally ignoring whitespace differences with `ws_tolerant`), replace or delete line ranges, insert after a line, append or prepend. Line numbers always refer to the file as it was before the batch.
+- **Renames across files.** `replace` takes `word` (whole words only), `regex` (capture groups in `new`) and `glob` (`src/**/*.js`), so one op renames an identifier everywhere, still all or nothing and undoable.
+- **Dry run.** `--dry-run` returns a unified diff per file and writes nothing.
+
+### Built for agents
+
+- **No quoting problems.** Content travels as JSON strings or is read from files, never from command-line arguments.
 - **Machine-friendly output.** Exactly one line of JSON on stdout, stable error codes, five exit codes.
+- **MCP server.** `open-write mcp` serves the same commands as tools to agents without a shell.
+- **Other agents.** Ready-made instruction files, MCP config and reminder hooks for Codex, Gemini CLI, Cursor and GitHub Copilot, kept in sync with the Claude skill.
+- **Configurable.** An optional `.open-write.json` adds allow and deny patterns and changes the size and journal limits. `open-write help` prints the whole command, op and error-code surface as one line of JSON.
 
 Standard library only. macOS and Linux.
 
@@ -173,6 +194,8 @@ open-write protects against mistakes made through open-write. It is not a sandbo
 ## Releasing
 
 `scripts/release.sh VERSION` (from a clean tree) builds darwin and linux binaries for amd64 and arm64 into `dist/`, stamps the version, writes `dist/SHA256SUMS` and prints the `git tag` and `gh release create` commands. It publishes nothing itself.
+
+## Status
 
 This is milestones 1 to 4 of the [design](docs/superpowers/specs/2026-12-17-open-write-design.md), plus word, regex and glob `replace`, the MCP server and [multi-agent support](docs/superpowers/specs/2026-12-18-multi-agent-support-design.md); everything in them is built.
 
