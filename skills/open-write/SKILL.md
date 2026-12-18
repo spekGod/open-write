@@ -30,4 +30,4 @@ One-op shortcuts take content on stdin: `open-write create|overwrite|append|prep
 - It refuses `.git`, `.env*`, paths outside the root and symlinks. Do not work around that; ask the user.
 - Exit codes: 0 ok, 1 an op failed validation (nothing written), 2 bad input, 3 policy refusal, 4 I/O error (rolled back).
 
-If the binary is missing, tell the user once, then fall back to normal tools.
+If `open-write` is not installed, tell the user once and meanwhile fall back to normal tools. Install: download the file for the OS and CPU (`open-write_<version>_<darwin|linux>_<amd64|arm64>`) from the latest release at https://github.com/spekGod/open-write/releases, check it against `SHA256SUMS`, `chmod +x` it and save it as `~/.local/bin/open-write`. Do not install it unasked.
