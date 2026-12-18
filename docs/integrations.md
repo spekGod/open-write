@@ -6,6 +6,8 @@ Install the binary first (see the README). Every MCP entry below runs `open-writ
 
 **Merge, do not overwrite.** Each file below may already exist in your project or home directory (`AGENTS.md`, a hooks file, an MCP config, an instructions file). Add the open-write entry to the existing file. Nothing in this repository writes to your configuration for you.
 
+Ready-made copies of every file below are in `integrations/codex/`, `integrations/gemini/` (a Gemini CLI extension), `integrations/cursor/` and `integrations/copilot/`, laid out as you would copy them into a project. The instruction files are generated from the skill with `scripts/sync-integrations.sh`; do not edit them by hand.
+
 Agent tools change quickly. Each section ends with a `Verified` line saying which vendor pages it was checked against and when; if something does not work, check the vendor page first.
 
 ## The instruction text

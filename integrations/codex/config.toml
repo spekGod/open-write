@@ -1,0 +1,3 @@
+[mcp_servers.open-write]
+command = "open-write"
+args = ["mcp"]

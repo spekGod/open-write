@@ -41,4 +41,10 @@ emit() {
 # Claude Code: the skill itself, byte for byte.
 emit .claude/skills/open-write/SKILL.md <"$skill"
 
+# Other agents: the skill's rules under each agent's own file name; Cursor needs front matter first.
+body | emit integrations/codex/AGENTS.md
+body | emit integrations/gemini/GEMINI.md
+{ cat "$src/cursor.mdc.head"; body; } | emit integrations/cursor/.cursor/rules/open-write.mdc
+body | emit integrations/copilot/.github/copilot-instructions.md
+
 [ "$stale" = 0 ] || { echo "run scripts/sync-integrations.sh to regenerate" >&2; exit 1; }

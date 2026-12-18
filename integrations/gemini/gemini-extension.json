@@ -1,0 +1,12 @@
+{
+  "name": "open-write",
+  "version": "0.1.0",
+  "description": "Change files with open-write: atomic batches, guarded edits and an undo journal.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "open-write": {
+      "command": "open-write",
+      "args": ["mcp"]
+    }
+  }
+}
