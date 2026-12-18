@@ -1,6 +1,6 @@
 # open-write reference
 
-This describes version `0.1.0-dev` (milestones 1 to 4: whole-file ops, in-place edits including `ws_tolerant`, `append` and `prepend`, dry-run, shortcuts, undo and redo, the journal, locking and crash recovery, the config file, `help` and release binaries). The [design spec](superpowers/specs/2026-12-17-open-write-design.md) has the reasoning behind it.
+This describes version `0.1.0` (milestones 1 to 4: whole-file ops, in-place edits including `ws_tolerant`, `append` and `prepend`, dry-run, shortcuts, undo and redo, the journal, locking and crash recovery, the config file, `help` and release binaries). The [design spec](superpowers/specs/2026-12-17-open-write-design.md) has the reasoning behind it.
 
 - [Commands](#commands)
 - [Batch format](#batch-format)
@@ -118,7 +118,7 @@ With no `ID` it lists the entries, newest first (by sequence number, not by id):
 
 ### `open-write version`
 
-Prints `{"ok":true,"version":"0.1.0-dev"}`. `--version` is the same.
+Prints `{"ok":true,"version":"0.1.0"}`. `--version` is the same.
 
 ### `open-write help`
 

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>open-write: safe file edits for AI agents</title>
+<meta name="description" content="A CLI that lets AI agents create, edit and remove files atomically, with rollback and undo.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar"><a class="brand" href="index.html">open-write</a><nav><a href="index.html" aria-current="page">Home</a><a href="reference.html">Reference</a><a href="agents.html">For agents</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/spekGod/open-write">GitHub</a></nav></div></header>
+<div class="wrap">
+<main>
+<section class="hero">
+<h1>Safe file edits for AI agents</h1>
+<p class="lede">open-write is a small command-line tool that lets an agent create, overwrite, edit in place and remove files from a shell, without quoting bugs, silent clobbering or half-written batches.</p>
+<p class="cta"><a class="btn" href="https://github.com/spekGod/open-write/releases/latest">Download</a> <a class="btn ghost" href="reference.html">Read the reference</a></p>
+</section>
+
+<h2 id="why">Why it exists</h2>
+<p>Agents that edit files with heredocs, <code>sed</code> and <code>echo &gt;</code> trip over quotes, backslashes and <code>$</code>, overwrite work they never read, and leave a project half-changed when a command fails midway. open-write takes a batch of operations as JSON on stdin, checks all of it before writing anything, applies it atomically, keeps an undo journal, and answers with exactly one line of JSON.</p>
+
+<div class="grid">
+<div><h3>All or nothing</h3><p>Every op is validated first. If any fails, nothing is written. If a write fails part-way, the batch is rolled back.</p></div>
+<div><h3>Guarded edits</h3><p>Line edits carry a hash or the expected text, so an edit fails instead of landing on a file that changed underneath it.</p></div>
+<div><h3>Undo and redo</h3><p>Every applied batch is journaled, in git repositories or not. <code>undo</code> and <code>redo</code> walk back and forward.</p></div>
+<div><h3>Contained</h3><p>Paths stay inside the workspace root. <code>.git</code> and <code>.env</code> are off limits and symlinks are never followed.</p></div>
+<div><h3>Machine-friendly</h3><p>One line of JSON on stdout, stable error codes, five exit codes. Agents branch on codes, never on message text.</p></div>
+<div><h3>No dependencies</h3><p>One static Go binary, standard library only, for macOS and Linux (amd64 and arm64).</p></div>
+</div>
+
+<h2 id="example">A batch in thirty seconds</h2>
+<p>Create a file, overwrite one and remove one, as a single atomic batch:</p>
+<pre><code>open-write apply &lt;&lt;'JSON'
+{"ops": [
+  {"op": "create",    "path": "src/hello.txt", "content": "hello\nworld\n"},
+  {"op": "overwrite", "path": "notes.md",      "content": "# Notes\n"},
+  {"op": "remove",    "path": "old.tmp"}
+]}
+JSON</code></pre>
+<p>One line comes back; <code>id</code> names the journal entry that <code>open-write undo</code> would revert:</p>
+<pre><code>{"ok":true,"id":"20261217T163852-2005","root":"/work/proj","dry_run":false,
+ "files":[
+  {"path":"src/hello.txt","op":"create","hash":"c3f9c8c283a2","added":2,"removed":0},
+  {"path":"notes.md","op":"overwrite","hash":"4be90c11aa02","added":1,"removed":3},
+  {"path":"old.tmp","op":"remove","hash":null,"added":0,"removed":14}]}</code></pre>
+<p>Edit inside a file with <code>replace</code>, <code>replace_range</code>, <code>delete_range</code>, <code>insert_after</code>, <code>append</code> or <code>prepend</code>, and add <code>--dry-run</code> to get a unified diff without writing anything. The <a href="reference.html#edit-ops">reference</a> has every op.</p>
+
+<h2 id="install">Install</h2>
+<p>Download the binary for your platform from the <a href="https://github.com/spekGod/open-write/releases/latest">latest release</a>, check it against <code>SHA256SUMS</code>, and put it on your <code>PATH</code>:</p>
+<pre><code>curl -LO https://github.com/spekGod/open-write/releases/download/v0.1.0/open-write_0.1.0_darwin_arm64
+curl -LO https://github.com/spekGod/open-write/releases/download/v0.1.0/SHA256SUMS
+shasum -a 256 -c SHA256SUMS --ignore-missing
+chmod +x open-write_0.1.0_darwin_arm64
+mv open-write_0.1.0_darwin_arm64 ~/.local/bin/open-write
+open-write version</code></pre>
+<p>Replace <code>darwin_arm64</code> with <code>darwin_amd64</code>, <code>linux_amd64</code> or <code>linux_arm64</code>. Or build from source with Go 1.25 or newer: <code>go build -o bin/open-write ./cmd/open-write</code>.</p>
+
+<h2 id="agents">Using it as an agent</h2>
+<p>Run <code>open-write help</code> for the whole command, op and error-code surface as one line of JSON. The <a href="agents.html">guide for agents</a> has recipes, retry handling and a snippet for <code>CLAUDE.md</code> or <code>AGENTS.md</code>, and the repository ships a <a href="https://github.com/spekGod/open-write/blob/main/skills/open-write/SKILL.md">Claude Code skill</a> that teaches an agent when and how to use it.</p>
+<p>How does it compare with plain shell tools? See the <a href="benchmarks.html">benchmarks</a>, which include the cases where it is not faster.</p>
+
+</main>
+</div>
+<footer><div class="bar">MIT licensed. <a href="https://github.com/spekGod/open-write">Source on GitHub</a> · <a href="https://github.com/spekGod/open-write/releases">Releases</a></div></footer>
+</body>
+</html>

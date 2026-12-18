@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For AI agents · open-write</title>
+<meta name="description" content="Recipes, retry handling and a CLAUDE.md snippet for using open-write as an AI agent.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar"><a class="brand" href="index.html">open-write</a><nav><a href="index.html">Home</a><a href="reference.html">Reference</a><a href="agents.html" aria-current="page">For agents</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/spekGod/open-write">GitHub</a></nav></div></header>
+<div class="wrap has-toc">
+<nav class="toc" aria-label="On this page"><a class="l2" href="#when-to-use-it">When to use it</a><a class="l2" href="#rules-to-remember">Rules to remember</a><a class="l2" href="#recipes">Recipes</a><a class="l2" href="#reading-failures">Reading failures</a><a class="l2" href="#what-it-will-not-do">What it will not do</a><a class="l2" href="#snippet-for-claude-md-agents-md">Snippet for CLAUDE.md / AGENTS.md</a></nav><main>
+<h1 id="using-open-write-as-an-ai-agent">Using open-write as an AI agent</h1>
+<p>open-write is how you change files when quoting, partial writes and clobbering are a risk. Send it a batch of JSON, read one line of JSON back.</p>
+<h2 id="when-to-use-it">When to use it</h2>
+<p>Use it to create, overwrite, edit in place or remove files, especially several at once, or when file content contains quotes, backslashes, <code>$</code>, backticks or newlines that a shell would mangle. Reading stays with <code>cat</code> and <code>rg</code>. For a change inside a file, use the edit ops (<code>replace</code>, <code>replace_range</code>, <code>delete_range</code>, <code>insert_after</code>, <code>append</code>, <code>prepend</code>) instead of rewriting the whole file. Run <code>open-write help</code> for the full list of commands, ops and error codes as one line of JSON.</p>
+<h2 id="rules-to-remember">Rules to remember</h2>
+<ul><li>Content goes in the JSON, never in command-line arguments.</li><li>The whole batch applies or none of it does.</li><li>Paths are relative to the workspace root (usually the git repository root), not to your current directory.</li><li>Read <code>ok</code> and <code>errors[].code</code>. Do not parse <code>msg</code>. Do not rely on stderr: it is always empty.</li><li>You never need to read file content back from a result: it is never echoed. Use <code>hash</code> to check a file.</li></ul>
+<h2 id="recipes">Recipes</h2>
+<p>Always pass the batch on stdin with a quoted heredoc, so the shell does not touch it:</p>
+<pre><code class="lang-bash">open-write apply &lt;&lt;&#x27;JSON&#x27;
+{&quot;ops&quot;: [
+  {&quot;op&quot;: &quot;create&quot;, &quot;path&quot;: &quot;src/greet.py&quot;, &quot;content&quot;: &quot;def greet(name):\n    return f\&quot;hello {name}\&quot;\n&quot;}
+]}
+JSON</code></pre>
+<p><strong>Change text in place.</strong> <code>replace</code> needs <code>old</code> to match exactly once; it can be a single character or span lines. The guard is the match itself:</p>
+<pre><code class="lang-bash">open-write apply &lt;&lt;&#x27;JSON&#x27;
+{&quot;ops&quot;: [{&quot;op&quot;: &quot;replace&quot;, &quot;path&quot;: &quot;src/app.go&quot;, &quot;old&quot;: &quot;timeout := 5&quot;, &quot;new&quot;: &quot;timeout := 30&quot;}]}
+JSON</code></pre>
+<p>If <code>old</code> appears several times you get <code>ambiguous_match</code> with the matches and their lines (at most 20; <code>matches_total</code> is the real count); add <code>&quot;occurrence&quot;: 2</code> for the second one or <code>&quot;occurrence&quot;: &quot;all&quot;</code> for every one.</p>
+<p><strong>Change lines.</strong> Line numbers are always the file's lines before the batch, so several edits in one batch need no arithmetic. Each needs a guard, either <code>expect</code> (the exact current text of those lines) or <code>range_hash</code> (from <code>open-write hash PATH --lines A-B</code>):</p>
+<pre><code class="lang-bash">open-write apply &lt;&lt;&#x27;JSON&#x27;
+{&quot;ops&quot;: [
+  {&quot;op&quot;: &quot;replace_range&quot;, &quot;path&quot;: &quot;a.txt&quot;, &quot;lines&quot;: [3, 4], &quot;expect&quot;: &quot;old three\nold four&quot;, &quot;content&quot;: &quot;new three\n&quot;},
+  {&quot;op&quot;: &quot;delete_range&quot;, &quot;path&quot;: &quot;a.txt&quot;, &quot;lines&quot;: [9, 9], &quot;expect&quot;: &quot;junk&quot;},
+  {&quot;op&quot;: &quot;insert_after&quot;, &quot;path&quot;: &quot;a.txt&quot;, &quot;line&quot;: 0, &quot;content&quot;: &quot;# header\n&quot;}]}
+JSON</code></pre>
+<p><strong>Preview first.</strong> Add <code>--dry-run</code> to see a unified diff per file and write nothing.</p>
+<p><strong>Shortcuts.</strong> <code>printf &#x27;%s&#x27; &#x27;{&quot;old&quot;:&quot;a&quot;,&quot;new&quot;:&quot;b&quot;}&#x27; | open-write replace PATH</code>, <code>open-write delete-lines PATH --lines 4-6 --range-hash H</code>, <code>open-write create PATH &lt; content</code>.</p>
+<p><strong>Rewrite a whole file safely (read, change, guard).</strong></p>
+<pre><code class="lang-bash">open-write hash src/greet.py          # -&gt; &quot;hash&quot;:&quot;9f2c1ab07d3e&quot;</code></pre>
+<p>Then overwrite with the full new content and the hash you saw:</p>
+<pre><code class="lang-bash">open-write apply &lt;&lt;&#x27;JSON&#x27;
+{&quot;ops&quot;: [{&quot;op&quot;: &quot;overwrite&quot;, &quot;path&quot;: &quot;src/greet.py&quot;, &quot;content&quot;: &quot;...new whole file...&quot;, &quot;if_hash&quot;: &quot;9f2c1ab07d3e&quot;}]}
+JSON</code></pre>
+<p>Every success result contains the new <code>hash</code> of each file, so a second guarded edit does not need another <code>hash</code> call.</p>
+<p><strong>Copy bytes you cannot put in JSON</strong> (binary, huge, or already on disk): <code>{&quot;op&quot;:&quot;create&quot;,&quot;path&quot;:&quot;b.bin&quot;,&quot;content_file&quot;:&quot;tmp/source.bin&quot;}</code>. The source must be inside the root.</p>
+<p><strong>Several files at once.</strong> Put all ops in one batch. If one op fails, none is applied, and every failure is listed, so you can fix them all and retry.</p>
+<p><strong>Executable script.</strong> <code>{&quot;op&quot;:&quot;create&quot;,&quot;path&quot;:&quot;run.sh&quot;,&quot;content&quot;:&quot;#!/bin/sh\n...&quot;,&quot;mode&quot;:&quot;755&quot;}</code>.</p>
+<p><strong>Move a file.</strong> Create the new path with <code>content_file</code> pointing at the old one, and remove the old path, in one batch:</p>
+<pre><code class="lang-json">{&quot;ops&quot;: [
+  {&quot;op&quot;: &quot;create&quot;, &quot;path&quot;: &quot;new/name.txt&quot;, &quot;content_file&quot;: &quot;old/name.txt&quot;},
+  {&quot;op&quot;: &quot;remove&quot;, &quot;path&quot;: &quot;old/name.txt&quot;}
+]}</code></pre>
+<p><strong>Undo a change.</strong> Every applied batch is journaled, so you can take back your own work. <code>open-write undo</code> reverts the newest batch (call it again to go further back), <code>open-write undo --dry-run</code> shows the diff first, <code>open-write redo</code> puts it back, and <code>open-write journal</code> lists what exists. Undo refuses with <code>modified_since</code> if any file changed after the batch (the user or another tool edited it): do not retry with <code>--force</code> unless the user says to, because it overwrites those later changes. Only undo batches you made in this task.</p>
+<h2 id="reading-failures">Reading failures</h2>
+<p>The exit code tells you the kind of failure; the <code>code</code> tells you what to do.</p>
+<table><thead><tr><th>Code</th><th>Meaning</th><th>What to do</th></tr></thead><tbody><tr><td><code>stale_file</code></td><td>The file changed since your <code>if_hash</code>.</td><td>Look at <code>current_lines</code>, decide whether your edit still applies, retry with <code>current_hash</code>.</td></tr><tr><td><code>no_match</code></td><td><code>replace</code>: <code>old</code> is not in the file.</td><td>Look at <code>candidates</code> (similar lines) and fix <code>old</code>: whitespace and case must match exactly.</td></tr><tr><td><code>ambiguous_match</code></td><td><code>replace</code>: <code>old</code> appears more than once.</td><td>Look at <code>matches</code>, make <code>old</code> longer so it is unique, or add <code>occurrence</code>.</td></tr><tr><td><code>stale_range</code></td><td>The <code>expect</code> or <code>range_hash</code> guard no longer matches those lines.</td><td>Read <code>current_lines</code>, fix your line numbers or text, retry.</td></tr><tr><td><code>range_out_of_bounds</code></td><td><code>lines</code> or <code>line</code> is past the end of the file.</td><td>Re-read the file's line count.</td></tr><tr><td><code>overlapping_ops</code></td><td>Two edits touch the same line.</td><td>Merge them into one op.</td></tr><tr><td><code>binary_file</code></td><td>An edit on a file with NUL bytes.</td><td>Use <code>overwrite</code> or <code>create</code> with <code>content_file</code>.</td></tr><tr><td><code>already_exists</code></td><td><code>create</code> on an existing path.</td><td>Use <code>overwrite</code>, or pick another path.</td></tr><tr><td><code>not_found</code></td><td><code>overwrite</code> or <code>remove</code> on a missing file, or a missing <code>content_file</code>.</td><td>Check the path (relative to the root) or use <code>create</code>.</td></tr><tr><td><code>not_a_file</code></td><td>The path is a directory, or a parent of it is a file.</td><td>Fix the path.</td></tr><tr><td><code>denied_path</code></td><td><code>.git</code>, <code>.env</code>, open-write's own files, and anything the repo's <code>.open-write.json</code> denies or leaves out of <code>allow</code>.</td><td>Do not retry. Ask the user.</td></tr><tr><td><code>outside_root</code></td><td>The path leaves the workspace.</td><td>Use a path inside the root, or pass <code>--root</code>.</td></tr><tr><td><code>symlink</code></td><td>The path goes through a symlink.</td><td>Use the real path. open-write never follows symlinks.</td></tr><tr><td><code>invalid_field</code>, <code>missing_field</code>, <code>unknown_op</code>, <code>invalid_json</code></td><td>The batch is malformed (exit 2).</td><td>Fix the JSON. Common causes: <code>mode</code> as a number instead of a string, <code>content</code> and <code>content_file</code> together, an <code>if_hash</code> on <code>create</code>.</td></tr><tr><td><code>too_large</code></td><td>Batch over 32 MiB or file over the file limit (64 MiB unless the repo's <code>.open-write.json</code> changes it).</td><td>Split the work.</td></tr><tr><td><code>io_error</code>, <code>journal_error</code></td><td>Filesystem trouble (exit 4). Nothing was changed if <code>rollback</code> is <code>&quot;clean&quot;</code>.</td><td>Retry once; if it repeats, report it.</td></tr><tr><td><code>rollback_failed</code></td><td>A file could not be restored.</td><td>Stop and tell the user which paths are listed.</td></tr><tr><td><code>modified_since</code></td><td><code>undo</code> or <code>redo</code>: a listed file changed after the batch.</td><td>Tell the user which files; use <code>--force</code> only if they say so.</td></tr><tr><td><code>not_restorable</code></td><td><code>undo</code> or <code>redo</code>: a file was over the stored-file limit (5 MiB by default) so its old content was not kept.</td><td>It cannot be undone. Tell the user.</td></tr><tr><td><code>already_reverted</code>, <code>journal_not_found</code></td><td>That batch was already undone, or it is not in the journal (it keeps the newest 50 by default).</td><td>Run <code>open-write journal</code> to see what exists.</td></tr><tr><td><code>locked</code></td><td>Another open-write was writing for 10 seconds (exit 4). Nothing was written.</td><td>Retry once; if it repeats, report it.</td></tr></tbody></table>
+<p>Exit 1, 2 and 3 mean nothing was written. Exit 4 with <code>&quot;rollback&quot;:&quot;clean&quot;</code> also means nothing changed. If a result carries <code>&quot;recovered&quot;:[...]</code>, open-write first rolled back a batch that an earlier crash had left half-written; your own batch then ran normally (or failed on its own merits: the result carries <code>recovered</code> either way).</p>
+<h2 id="what-it-will-not-do">What it will not do</h2>
+<p>Writes to <code>.git</code>, <code>.env*</code>, <code>.open-write*</code>; writes outside the root; follows symlinks; touches files over the size limit (64 MiB by default). These are refused with exit 3 or 1, not worked around.</p>
+<h2 id="snippet-for-claude-md-agents-md">Snippet for CLAUDE.md / AGENTS.md</h2>
+<pre><code class="lang-markdown">## Editing files
+
+Use `open-write` to create, overwrite and remove files instead of heredocs, sed or echo.
+
+- Send a JSON batch on stdin with a quoted heredoc (`open-write apply &lt;&lt;&#x27;JSON&#x27;`, the JSON on the next lines, then `JSON`), e.g. `{&quot;ops&quot;:[{&quot;op&quot;:&quot;create&quot;,&quot;path&quot;:&quot;a.txt&quot;,&quot;content&quot;:&quot;...&quot;}]}`.
+- Ops: `create`, `overwrite`, `remove`, and the in-place edits `replace` (`old`, `new`), `replace_range`, `delete_range`, `insert_after`, `append`, `prepend` (just `content`, no guard; the file must exist). Add `&quot;ws_tolerant&quot;: true` to a `replace` to match through whitespace differences (the result says `fuzzy`). Line edits need `expect` (exact current text) or `range_hash`; line numbers are the file&#x27;s lines before the batch. Content is a JSON string (or `content_file`). Paths are relative to the repo root.
+- `--dry-run` returns a diff and writes nothing.
+- `open-write undo` reverts the newest batch (`--dry-run` previews it, `redo` re-applies). It refuses with `modified_since` if a file changed since; never add `--force` without the user&#x27;s say-so.
+- Before overwriting a file you did not just write, run `open-write hash PATH` and pass the result as `&quot;if_hash&quot;`.
+- Output is one JSON line. Check `ok`; on failure read `errors[].code`. `stale_file` means the file changed: re-read it and retry with `current_hash`.
+- Exit codes: 0 ok, 1 op failed, 2 bad batch, 3 policy refusal, 4 I/O error. Nothing is written on 1, 2 or 3.
+- Never try to bypass `denied_path`, `outside_root` or `symlink`: ask the user.</code></pre>
+</main>
+</div>
+<footer><div class="bar">MIT licensed. <a href="https://github.com/spekGod/open-write">Source on GitHub</a> · <a href="https://github.com/spekGod/open-write/releases">Releases</a></div></footer>
+</body>
+</html>
