@@ -71,3 +71,39 @@ func TestIntegrationsDoc(t *testing.T) {
 		t.Error("docs/integrations.md must tell users to merge into existing config files, not overwrite them")
 	}
 }
+
+func TestSiteNavHasIntegrations(t *testing.T) {
+	for _, page := range []string{"index", "agents", "reference", "benchmarks", "integrations"} {
+		html := readFile(t, "site/"+page+".html")
+		nav := regexp.MustCompile(`(?s)<nav>.*?</nav>`).FindString(html)
+		if !strings.Contains(nav, `href="integrations.html"`) {
+			t.Errorf("site/%s.html nav has no link to integrations.html", page)
+		}
+	}
+}
+
+func TestSiteIntegrationsAnchors(t *testing.T) {
+	html := readFile(t, "site/integrations.html")
+	ids := map[string]bool{}
+	for _, m := range regexp.MustCompile(`id="([^"]+)"`).FindAllStringSubmatch(html, -1) {
+		ids[m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`href="#([^"]+)"`).FindAllStringSubmatch(html, -1) {
+		if !ids[m[1]] {
+			t.Errorf("site/integrations.html links to #%s, which does not exist", m[1])
+		}
+	}
+	for _, a := range agents {
+		if !strings.Contains(html, ">"+a+"</h2>") {
+			t.Errorf("site/integrations.html has no heading for %s", a)
+		}
+	}
+}
+
+func TestReadmeLinksIntegrations(t *testing.T) {
+	for _, f := range []string{"README.md", "docs/agents.md"} {
+		if !strings.Contains(readFile(t, f), "integrations.md") {
+			t.Errorf("%s does not link to integrations.md", f)
+		}
+	}
+}

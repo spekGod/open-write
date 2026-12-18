@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="bar"><a class="brand" href="index.html">open-write</a><nav><a href="index.html">Home</a><a href="reference.html">Reference</a><a href="agents.html" aria-current="page">For agents</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/spekGod/open-write">GitHub</a></nav></div></header>
+<header><div class="bar"><a class="brand" href="index.html">open-write</a><nav><a href="index.html">Home</a><a href="reference.html">Reference</a><a href="agents.html" aria-current="page">For agents</a><a href="integrations.html">Integrations</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/spekGod/open-write">GitHub</a></nav></div></header>
 <div class="wrap has-toc">
 <nav class="toc" aria-label="On this page"><a class="l2" href="#when-to-use-it">When to use it</a><a class="l2" href="#rules-to-remember">Rules to remember</a><a class="l2" href="#recipes">Recipes</a><a class="l2" href="#reading-failures">Reading failures</a><a class="l2" href="#what-it-will-not-do">What it will not do</a><a class="l2" href="#snippet-for-claude-md-agents-md">Snippet for CLAUDE.md / AGENTS.md</a></nav><main>
 <h1 id="using-open-write-as-an-ai-agent">Using open-write as an AI agent</h1>
@@ -61,6 +61,7 @@ JSON</code></pre>
 <h2 id="what-it-will-not-do">What it will not do</h2>
 <p>Writes to <code>.git</code>, <code>.env*</code>, <code>.open-write*</code>; writes outside the root; follows symlinks; touches files over the size limit (64 MiB by default). These are refused with exit 3 or 1, not worked around.</p>
 <h2 id="snippet-for-claude-md-agents-md">Snippet for CLAUDE.md / AGENTS.md</h2>
+<p>For where each agent (Codex, Gemini CLI, Cursor, Copilot) reads its instructions, and how to register the MCP server, see <a href="integrations.html">integrations</a>.</p>
 <pre><code class="lang-markdown">## Editing files
 
 Use `open-write` to create, overwrite and remove files instead of heredocs, sed or echo.
