@@ -3,6 +3,7 @@ package integrations_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -104,6 +105,205 @@ func TestReadmeLinksIntegrations(t *testing.T) {
 	for _, f := range []string{"README.md", "docs/agents.md"} {
 		if !strings.Contains(readFile(t, f), "integrations.md") {
 			t.Errorf("%s does not link to integrations.md", f)
+		}
+	}
+}
+
+// runSync runs scripts/sync-integrations.sh in root (the repo, or a copy of it).
+func runSync(t *testing.T, root string, check bool) (string, int) {
+	t.Helper()
+	args := []string{filepath.Join(root, "scripts", "sync-integrations.sh")}
+	if check {
+		args = append(args, "--check")
+	}
+	cmd := exec.Command("sh", args...)
+	cmd.Env = append(os.Environ(), "OPEN_WRITE_ROOT="+root)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run sync: %v", err)
+	}
+	return string(out), code
+}
+
+// copyRepoSubset copies what the generator reads and writes into a temp root.
+func copyRepoSubset(t *testing.T) string {
+	t.Helper()
+	src, dst := repoRoot(t), t.TempDir()
+	for _, dir := range []string{"scripts", "skills", "integrations", ".claude"} {
+		filepath.Walk(filepath.Join(src, dir), func(p string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
+			rel, _ := filepath.Rel(src, p)
+			if info.IsDir() {
+				return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+			}
+			b, _ := os.ReadFile(p)
+			return os.WriteFile(filepath.Join(dst, rel), b, info.Mode())
+		})
+	}
+	return dst
+}
+
+func TestSyncCheckClean(t *testing.T) {
+	if out, code := runSync(t, repoRoot(t), true); code != 0 {
+		t.Fatalf("--check on the repo exited %d:\n%s", code, out)
+	}
+}
+
+func TestSyncCheckDetectsStale(t *testing.T) {
+	root := copyRepoSubset(t)
+	skill := filepath.Join(root, "skills", "open-write", "SKILL.md")
+	b, _ := os.ReadFile(skill)
+	os.WriteFile(skill, append(b, []byte("\n- A new rule.\n")...), 0o644)
+	out, code := runSync(t, root, true)
+	if code != 1 {
+		t.Fatalf("--check exited %d, want 1:\n%s", code, out)
+	}
+	if !strings.Contains(out, ".claude/skills/open-write/SKILL.md") {
+		t.Errorf("--check did not name the stale file:\n%s", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, ".claude", "skills", "open-write", "SKILL.md")); strings.Contains(string(got), "A new rule") {
+		t.Error("--check must not write")
+	}
+}
+
+func TestSyncIdempotent(t *testing.T) {
+	root := copyRepoSubset(t)
+	skill := filepath.Join(root, "skills", "open-write", "SKILL.md")
+	b, _ := os.ReadFile(skill)
+	os.WriteFile(skill, append(b, []byte("\n- A new rule.\n")...), 0o644)
+	if out, code := runSync(t, root, false); code != 0 {
+		t.Fatalf("sync exited %d:\n%s", code, out)
+	}
+	if out, code := runSync(t, root, true); code != 0 {
+		t.Fatalf("--check after sync exited %d:\n%s", code, out)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, ".claude", "skills", "open-write", "SKILL.md"))
+	if !strings.Contains(string(got), "A new rule") {
+		t.Error("sync did not update the generated copy")
+	}
+}
+
+var instructionFiles = []string{
+	"integrations/codex/AGENTS.md",
+	"integrations/gemini/GEMINI.md",
+	"integrations/cursor/.cursor/rules/open-write.mdc",
+	"integrations/copilot/.github/copilot-instructions.md",
+}
+
+func TestIntegrationJSONParses(t *testing.T) {
+	root := repoRoot(t)
+	n := 0
+	filepath.Walk(filepath.Join(root, "integrations"), func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(p, ".json") {
+			return nil
+		}
+		n++
+		b, _ := os.ReadFile(p)
+		if !json.Valid(b) {
+			t.Errorf("%s is not valid JSON", p)
+		}
+		return nil
+	})
+	if n == 0 {
+		t.Error("no JSON files under integrations/")
+	}
+}
+
+type mcpServer struct {
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+func openWriteServer(t *testing.T, rel string) mcpServer {
+	t.Helper()
+	var f struct {
+		MCPServers map[string]mcpServer `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, rel)), &f); err != nil {
+		t.Fatalf("%s: %v", rel, err)
+	}
+	s, ok := f.MCPServers["open-write"]
+	if !ok {
+		t.Fatalf("%s has no mcpServers.open-write entry", rel)
+	}
+	return s
+}
+
+func TestMCPEntriesRunOpenWriteMcp(t *testing.T) {
+	for _, rel := range []string{
+		"integrations/cursor/.cursor/mcp.json",
+		"integrations/copilot/.mcp.json",
+	} {
+		s := openWriteServer(t, rel)
+		if s.Command != "open-write" || len(s.Args) != 1 || s.Args[0] != "mcp" {
+			t.Errorf("%s: want command open-write with args [mcp], got %+v", rel, s)
+		}
+	}
+	if s := openWriteServer(t, "integrations/copilot/.mcp.json"); s.Type != "stdio" {
+		t.Errorf("copilot .mcp.json: type = %q, want stdio", s.Type)
+	}
+	if toml := readFile(t, "integrations/codex/config.toml"); !strings.Contains(toml, "[mcp_servers.open-write]") ||
+		!strings.Contains(toml, `command = "open-write"`) || !strings.Contains(toml, `args = ["mcp"]`) {
+		t.Error("codex config.toml lacks the open-write MCP table")
+	}
+}
+
+func TestGeminiManifest(t *testing.T) {
+	var m struct {
+		Name            string `json:"name"`
+		Version         string `json:"version"`
+		ContextFileName string `json:"contextFileName"`
+	}
+	raw := readFile(t, "integrations/gemini/gemini-extension.json")
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "open-write" || m.ContextFileName != "GEMINI.md" {
+		t.Errorf("manifest name/contextFileName = %q/%q", m.Name, m.ContextFileName)
+	}
+	if s := openWriteServer(t, "integrations/gemini/gemini-extension.json"); s.Command != "open-write" || len(s.Args) != 1 || s.Args[0] != "mcp" {
+		t.Errorf("manifest MCP server = %+v", s)
+	}
+	var plugin struct {
+		Version string `json:"version"`
+	}
+	json.Unmarshal([]byte(readFile(t, ".claude-plugin/plugin.json")), &plugin)
+	if m.Version != plugin.Version {
+		t.Errorf("manifest version %q differs from .claude-plugin/plugin.json %q", m.Version, plugin.Version)
+	}
+}
+
+func TestCursorRuleHeader(t *testing.T) {
+	rule := readFile(t, "integrations/cursor/.cursor/rules/open-write.mdc")
+	if !strings.HasPrefix(rule, "---\n") {
+		t.Fatal("the .mdc rule must start with front matter")
+	}
+	fm, _, ok := strings.Cut(rule[4:], "\n---\n")
+	if !ok || !strings.Contains(fm, "alwaysApply: true") {
+		t.Errorf("front matter must close and set alwaysApply: true, got:\n%s", fm)
+	}
+}
+
+func TestInstructionFilesCarryRules(t *testing.T) {
+	const rule = "Never add `--force` unless the user says so."
+	for _, rel := range instructionFiles {
+		if !strings.Contains(readFile(t, rel), rule) {
+			t.Errorf("%s lacks the skill's rules", rel)
+		}
+	}
+}
+
+func TestDocPointsAtShippedFiles(t *testing.T) {
+	doc := readFile(t, "docs/integrations.md")
+	for _, dir := range []string{"integrations/codex/", "integrations/gemini/", "integrations/cursor/", "integrations/copilot/"} {
+		if !strings.Contains(doc, dir) {
+			t.Errorf("docs/integrations.md does not mention %s", dir)
 		}
 	}
 }

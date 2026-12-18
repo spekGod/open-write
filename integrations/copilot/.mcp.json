@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "open-write": {
+      "type": "stdio",
+      "command": "open-write",
+      "args": ["mcp"],
+      "tools": ["*"]
+    }
+  }
+}

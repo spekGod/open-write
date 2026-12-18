@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "open-write": {
+      "command": "open-write",
+      "args": ["mcp"]
+    }
+  }
+}
