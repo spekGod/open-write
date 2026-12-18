@@ -10,6 +10,7 @@ Agents that edit files with heredocs, `sed` and `echo >` run into quoting bugs, 
 - **In-place edits.** Replace text (down to a single character, optionally ignoring whitespace differences with `ws_tolerant`), replace or delete line ranges, insert after a line, append or prepend. Line numbers always refer to the file as it was before the batch.
 - **Renames across files.** `replace` takes `word` (whole words only), `regex` (capture groups in `new`) and `glob` (`src/**/*.js`), so one op renames an identifier everywhere, still all or nothing and undoable.
 - **MCP server.** `open-write mcp` serves the same commands as tools to agents without a shell.
+- **Other agents.** Ready-made instruction files, MCP config and reminder hooks for Codex, Gemini CLI, Cursor and GitHub Copilot, kept in sync with the Claude skill.
 - **Dry run.** `--dry-run` returns a unified diff per file and writes nothing.
 - **Contained.** Paths stay inside a workspace root. `.git`, `.env` and open-write's own files are off limits. Symlinks are never followed.
 - **Always journaled, and undoable.** Each applied batch is recorded under `.open-write/journal/`, in git repositories or not. `undo` and `redo` walk back and forward through it, refusing if a file changed since; `journal` lists it. The newest 50 entries are kept.
@@ -42,9 +43,29 @@ claude plugin install open-write@open-write
 
 Or inside a session: `/plugin install open-write --marketplace spekGod/open-write`.
 
+### As an MCP server
+
+Any MCP client can run `open-write mcp`, a stdio server with the tools `apply`, `undo`, `redo`, `journal`, `hash` and `help`. It needs the binary on the `PATH`.
+
+```bash
+claude mcp add open-write -- open-write mcp
+codex mcp add open-write -- open-write mcp
+```
+
+Other agents take the same command in their MCP config file; the next section has the files.
+
 ### With other agents
 
-Codex, Gemini CLI, Cursor and GitHub Copilot can use open-write through their instructions file (`AGENTS.md`, `GEMINI.md`, Cursor rules, Copilot instructions) and through `open-write mcp`. [docs/integrations.md](docs/integrations.md) has the files, MCP setup and hook notes for each.
+`integrations/` holds ready-made files for Codex, Gemini CLI (as an extension), Cursor and GitHub Copilot, laid out as you copy them into a project. Merge them into any files you already have; nothing here writes to your configuration for you.
+
+| Agent | Instructions | MCP | Reminder hook |
+|---|---|---|---|
+| Codex | `AGENTS.md` | `config.toml` | `PreToolUse` |
+| Gemini CLI | `GEMINI.md` | `gemini-extension.json` | `AfterTool` |
+| Cursor | `.cursor/rules/open-write.mdc` | `.cursor/mcp.json` | none |
+| GitHub Copilot | `.github/copilot-instructions.md` | `.mcp.json` | `postToolUse` |
+
+A reminder hook only nudges the agent and never blocks a tool call. Gemini CLI and Copilot can only remind after a raw write, not before, and Cursor has no hook because a non-blocking message for the model could not be confirmed. The instruction files are generated from `skills/open-write/SKILL.md` by `scripts/sync-integrations.sh`, and a test fails if they drift. [docs/integrations.md](docs/integrations.md) has the install steps, MCP setup and caveats for each agent.
 
 ## Quick start
 
@@ -121,6 +142,8 @@ open-write delete-lines src/app.go --lines 40-42 --range-hash 3abebdc9c3c7
 | `open-write redo [ID] [--force] [--dry-run]` | Re-apply what an undo reverted. |
 | `open-write journal [ID] [--full]` | List the journal (newest first), or show one entry's files. Read-only. |
 | `open-write hash PATH... [--lines A-B] [--full] [--root DIR]` | Print the hash and line count of files, and of a line range. |
+| `open-write mcp [--root DIR]` | Run an MCP server on stdin and stdout with the same commands as tools. See [As an MCP server](#as-an-mcp-server). |
+| `open-write help` | Print every command, op, field and error code as one line of JSON. |
 | `open-write version` | Print the version (`--version` works too). |
 
 Every command prints one JSON line and exits with a code that tells you what kind of problem occurred:
@@ -151,14 +174,15 @@ open-write protects against mistakes made through open-write. It is not a sandbo
 
 `scripts/release.sh VERSION` (from a clean tree) builds darwin and linux binaries for amd64 and arm64 into `dist/`, stamps the version, writes `dist/SHA256SUMS` and prints the `git tag` and `gh release create` commands. It publishes nothing itself.
 
-This is milestones 1 to 4 of the [design](docs/superpowers/specs/2026-12-17-open-write-design.md); everything in it is built.
+This is milestones 1 to 4 of the [design](docs/superpowers/specs/2026-12-17-open-write-design.md), plus word, regex and glob `replace`, the MCP server and [multi-agent support](docs/superpowers/specs/2026-12-18-multi-agent-support-design.md); everything in them is built.
 
 ## More
 
 - [Reference](docs/reference.md): the full batch format, results, error codes and rules.
+- [Integrations](docs/integrations.md): Codex, Gemini CLI, Cursor and GitHub Copilot, with instructions, MCP setup and hooks.
 - [Guide for AI agents](docs/agents.md): recipes, retry handling and a snippet to paste into `CLAUDE.md` or `AGENTS.md`.
 - [Claude Code skill](skills/open-write/SKILL.md): teaches an agent when and how to use open-write. Install it with the plugin (see Install), or by hand with `mkdir -p ~/.claude/skills/open-write && cp skills/open-write/SKILL.md ~/.claude/skills/open-write/`.
-- Tests: `go test ./...` runs the unit tests and the end-to-end suite in `test/integration/`, which drives the real binary.
+- Tests: `go test ./...` runs the unit tests, the end-to-end suite in `test/integration/`, which drives the real binary, and `test/integrations/`, which checks the agent files, hooks and docs. After editing `skills/open-write/SKILL.md`, run `scripts/sync-integrations.sh`.
 
 ## License
 

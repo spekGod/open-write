@@ -307,3 +307,21 @@ func TestDocPointsAtShippedFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestReadmeCoversAgentSupport(t *testing.T) {
+	readme := readFile(t, "README.md")
+	for _, want := range []string{
+		"| `open-write mcp",         // the commands table lists the MCP server
+		"| `open-write help`",       // and help
+		"claude mcp add open-write", // MCP registration
+		"codex mcp add open-write",
+		"`integrations/`",                      // the shipped files
+		"scripts/sync-integrations.sh",         // the generator
+		"[Integrations](docs/integrations.md)", // the "More" list
+		"2026-12-18-multi-agent-support-design.md",
+	} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.md lacks %q", want)
+		}
+	}
+}
