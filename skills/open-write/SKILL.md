@@ -21,7 +21,7 @@ One-op shortcuts take content on stdin: `open-write create|overwrite|append|prep
 
 - Content goes in the JSON or on stdin through a quoted heredoc (`<<'JSON'`), never in command-line arguments.
 - Paths are relative to the workspace root (usually the git root), not to the current directory.
-- `replace` needs `old` to match exactly once; add `"occurrence": 2` or `"all"` when it is ambiguous. `ws_tolerant: true` forgives whitespace differences.
+- `replace` needs `old` to match exactly once; add `"occurrence": 2` or `"all"` when it is ambiguous. `ws_tolerant: true` forgives whitespace differences. For renames, `word`, `regex` (RE2, `$1` in `new`) and `glob` (`src/**/*.js`, instead of `path`) edit many files in one op.
 - Line edits need a guard: `expect` (the exact current text of those lines) or `range_hash` from `open-write hash PATH --lines A-B`. Line numbers always mean the file as it was before the batch.
 - Read the result by `ok` and `errors[].code`, never by `msg`. File content is never echoed back.
 - Preview any batch with `--dry-run`: a unified diff, nothing written.

@@ -48,6 +48,8 @@ A command flows `internal/cli` -> `batch` (parse and schema-check) -> `ops` (pla
 - **Journal** (`internal/journal`): `.open-write/journal/<id>/{meta.json,before/N}`, written before any file is touched. Entries are ordered by `Seq`, not id. A batch that changes nothing writes no entry (result `id` is `null`). Undo and redo are themselves journal entries.
 - **Config** (`internal/config`): `.open-write.json` is loaded in `cli.openJail` and travels on `fsx.Jail` (`Policy` plus `Limits`). An invalid config makes every workspace command exit 2; `version` and `help` read none.
 - **Output contract** (`internal/result`): one JSON line, stable error `Code`s (`result.Codes` must list every constant; a test enforces it), and exit codes 0 ok, 1 op validation, 2 bad input, 3 policy, 4 I/O/journal/lock, with precedence 4, 2, 3, 1.
+- **Pattern replace.** `replace` with `word`/`regex` goes through `edit.FindPattern`; `glob` is expanded by `ops.expandGlob` into one plain replace op per qualifying file on disk before planning, so everything after that is unchanged. `internal/glob` is the pure matcher.
+- **MCP** (`internal/mcp`) is a thin JSON-RPC layer: each tool builds an argv and runs `cli.Run` through a `Runner`, so a tool can never behave differently from its command. `cli.runMCP` owns stdout for protocol traffic.
 - **`help`** is built from the real tables (`batch.OpNames`, `shortcuts`, `result.Codes`); its usage strings, summaries and field lists are hand-written, so update `internal/cli/help.go` when an op, flag or command changes.
 
 ## Working rules for this repo

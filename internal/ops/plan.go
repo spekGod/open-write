@@ -60,7 +60,13 @@ func (cs ChangeSet) Unchanged() bool {
 func Plan(b batch.Batch, j fsx.Jail) (ChangeSet, []result.Error) {
 	p := &planner{jail: j, current: map[string]State{}, slot: map[string]int{}, pending: map[string]*segment{}}
 	for _, op := range b.Ops {
-		p.plan(op)
+		if op.Glob == "" {
+			p.plan(op)
+			continue
+		}
+		for _, one := range p.expandGlob(op) {
+			p.plan(one)
+		}
 	}
 	for _, ch := range p.cs.Changes {
 		p.flush(ch.Path.Rel)

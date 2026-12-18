@@ -27,6 +27,7 @@ type helpResult struct {
 	Commands  []helpCommand     `json:"commands"`
 	Ops       []helpOp          `json:"ops"`
 	ExitCodes map[string]string `json:"exit_codes"`
+	Fields    map[string]string `json:"fields"`
 	Codes     []result.Code     `json:"codes"`
 }
 
@@ -40,10 +41,11 @@ var commandUsage = map[string]string{
 	"hash":          "hash PATH... [--lines A-B] [--full] [--root DIR]",
 	"help":          "help",
 	"version":       "version",
+	"mcp":           "mcp [--root DIR]",
 	"create":        "create PATH [--root DIR] [--dry-run] < content",
 	"overwrite":     "overwrite PATH [--if-hash H] [--root DIR] [--dry-run] < content",
 	"remove":        "remove PATH [--if-hash H] [--root DIR] [--dry-run]",
-	"replace":       `replace PATH [--if-hash H] [--root DIR] [--dry-run] < {"old","new","occurrence","ws_tolerant"}`,
+	"replace":       `replace PATH [--if-hash H] [--root DIR] [--dry-run] < {"old","new","occurrence","ws_tolerant","word","regex"}`,
 	"insert":        `insert PATH [--if-hash H] [--root DIR] [--dry-run] < {"line","content","range_hash"|"expect"}`,
 	"delete-lines":  "delete-lines PATH --lines A-B --range-hash H [--if-hash H] [--root DIR] [--dry-run]",
 	"replace-lines": "replace-lines PATH --lines A-B --range-hash H [--if-hash H] [--root DIR] [--dry-run] < content",
@@ -61,6 +63,7 @@ var commandSummary = map[string]string{
 	"hash":          "print a file's or line range's hash, for guards",
 	"help":          "print this description",
 	"version":       "print the version",
+	"mcp":           "serve the commands as MCP tools over stdio",
 	"create":        "create a new file from stdin",
 	"overwrite":     "replace a whole file with stdin",
 	"remove":        "delete a file",
@@ -76,11 +79,11 @@ var opSummary = map[string]string{
 	"create":        "create a new file; fails if it exists",
 	"overwrite":     "replace a whole existing file",
 	"remove":        "delete a file",
-	"replace":       "replace matched text (exactly once by default)",
+	"replace":       "replace matched text (exactly once by default), in one file or in every file a glob matches",
 	"replace_range": "replace guarded lines A to B",
 	"delete_range":  "delete guarded lines A to B",
 	"insert_after":  "insert content after line N (0 = top)",
-	"append":        "add content at the end of an existing file",
+	"append":        "add content at the end of an existing file; a last line with no newline is ended first, so no blank line appears",
 	"prepend":       "add content at the start of an existing file",
 }
 
@@ -88,12 +91,32 @@ var opFields = map[string]helpOp{
 	"create":        {Required: []string{"path", "content|content_file"}, Optional: []string{"mode"}},
 	"overwrite":     {Required: []string{"path", "content|content_file"}, Optional: []string{"if_hash", "mode"}},
 	"remove":        {Required: []string{"path"}, Optional: []string{"if_hash"}},
-	"replace":       {Required: []string{"path", "old", "new"}, Optional: []string{"occurrence", "ws_tolerant", "if_hash"}},
+	"replace":       {Required: []string{"path|glob", "old", "new"}, Optional: []string{"occurrence", "ws_tolerant", "word", "regex", "if_hash"}},
 	"replace_range": {Required: []string{"path", "lines", "range_hash|expect", "content|content_file"}, Optional: []string{"if_hash"}},
 	"delete_range":  {Required: []string{"path", "lines", "range_hash|expect"}, Optional: []string{"if_hash"}},
 	"insert_after":  {Required: []string{"path", "line", "content|content_file"}, Optional: []string{"range_hash|expect (required when line >= 1)", "if_hash"}},
 	"append":        {Required: []string{"path", "content|content_file"}, Optional: []string{"if_hash"}},
 	"prepend":       {Required: []string{"path", "content|content_file"}, Optional: []string{"if_hash"}},
+}
+
+// fieldShapes says what each op field holds, so an agent builds the JSON right the first time.
+var fieldShapes = map[string]string{
+	"path":         "string: file path, relative to the root",
+	"content":      "string: the exact text",
+	"content_file": "string: path of a file whose bytes are the text; read when the batch is validated",
+	"mode":         "string: octal permission bits like \"0644\"",
+	"if_hash":      "string: whole-file hash from `hash`; the op fails with stale_file if the file changed",
+	"old":          "string: the text to find; non-empty, may span lines",
+	"new":          "string: the replacement text; may be empty",
+	"occurrence":   "integer N (the Nth match, from 1) or the string \"all\"; default: the match must be unique",
+	"ws_tolerant":  "boolean: retry a failed match ignoring leading and trailing space and tab runs",
+	"word":         "boolean: match old only as a whole word (not touched by a letter, digit or underscore)",
+	"regex":        "boolean: old is a Go RE2 pattern; $1, ${name} and $$ work in new",
+	"glob":         "string: instead of path, edit every file it matches, like src/**/*.js (** crosses directories); occurrence defaults to \"all\" and files without a match are left alone",
+	"lines":        "array of two integers, 1-based, A <= B, like [3,5] (not the string \"3-5\")",
+	"line":         "integer: insert after this line; 0 means the top of the file",
+	"range_hash":   "string: hash of exactly those lines, from `hash PATH --lines A-B`",
+	"expect":       "string: the exact current text of those lines, as an alternative to range_hash",
 }
 
 var exitCodes = map[string]string{
@@ -121,6 +144,6 @@ func runHelp(args []string, stdout io.Writer) int {
 		op.Op, op.Summary = name, opSummary[name]
 		ops = append(ops, op)
 	}
-	result.Write(stdout, helpResult{OK: true, Version: Version, Commands: commands, Ops: ops, ExitCodes: exitCodes, Codes: result.Codes})
+	result.Write(stdout, helpResult{OK: true, Version: Version, Commands: commands, Ops: ops, ExitCodes: exitCodes, Fields: fieldShapes, Codes: result.Codes})
 	return 0
 }

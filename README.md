@@ -8,6 +8,8 @@ Agents that edit files with heredocs, `sed` and `echo >` run into quoting bugs, 
 - **All or nothing.** Every op is validated first. If any fails, nothing is written. If a write fails part-way, the batch is rolled back.
 - **Guarded edits.** An optional `if_hash` makes an op fail if the file changed since the agent last looked. Line edits must carry a guard on the lines they change.
 - **In-place edits.** Replace text (down to a single character, optionally ignoring whitespace differences with `ws_tolerant`), replace or delete line ranges, insert after a line, append or prepend. Line numbers always refer to the file as it was before the batch.
+- **Renames across files.** `replace` takes `word` (whole words only), `regex` (capture groups in `new`) and `glob` (`src/**/*.js`), so one op renames an identifier everywhere, still all or nothing and undoable.
+- **MCP server.** `open-write mcp` serves the same commands as tools to agents without a shell.
 - **Dry run.** `--dry-run` returns a unified diff per file and writes nothing.
 - **Contained.** Paths stay inside a workspace root. `.git`, `.env` and open-write's own files are off limits. Symlinks are never followed.
 - **Always journaled, and undoable.** Each applied batch is recorded under `.open-write/journal/`, in git repositories or not. `undo` and `redo` walk back and forward through it, refusing if a file changed since; `journal` lists it. The newest 50 entries are kept.

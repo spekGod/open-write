@@ -33,6 +33,8 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, getwd func() (string,
 		return runRedo(args[1:], stdout, getwd)
 	case "journal":
 		return runJournal(args[1:], stdout, getwd)
+	case "mcp":
+		return runMCP(args[1:], stdin, stdout, getwd)
 	}
 	if _, ok := shortcuts[args[0]]; ok {
 		return runShortcut(args[0], args[1:], stdin, stdout, getwd)

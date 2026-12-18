@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/spekGod/open-write/internal/edit"
+	"github.com/spekGod/open-write/internal/glob"
 	"github.com/spekGod/open-write/internal/result"
 )
 
@@ -30,7 +31,10 @@ type Op struct {
 	// Fields of the edit ops (replace, replace_range, delete_range, insert_after).
 	Old, New   string
 	Occurrence edit.Occurrence
-	WSTolerant bool // replace only: fall back to whitespace-tolerant matching (spec section 8)
+	WSTolerant bool   // replace only: fall back to whitespace-tolerant matching (spec section 8)
+	Word       bool   // replace only: match old only as a whole word
+	Regex      bool   // replace only: old is a regular expression
+	Glob       string // replace only: the files to edit, instead of Path
 	Lines      [2]int
 	Line       int
 	Guard      edit.Guard // range_hash or expect, on the line ops
@@ -165,7 +169,7 @@ func parseOp(i int, fields map[string]json.RawMessage) (Op, []result.Error) {
 	for key := range fields {
 		switch key {
 		case "op", "path", "content", "content_file", "mode", "if_hash":
-		case "old", "new", "occurrence", "ws_tolerant", "lines", "line", "range_hash", "expect":
+		case "old", "new", "occurrence", "ws_tolerant", "word", "regex", "glob", "lines", "line", "range_hash", "expect":
 			if !fieldOps[key][op.Op] {
 				add(result.InvalidField, key+" is not valid on "+op.Op)
 			}
@@ -173,7 +177,7 @@ func parseOp(i int, fields map[string]json.RawMessage) (Op, []result.Error) {
 			add(result.InvalidField, "unknown field "+strconv.Quote(key))
 		}
 	}
-	if _, ok := fields["path"]; !ok {
+	if _, ok := fields["path"]; !ok && !(op.Op == "replace" && fields["glob"] != nil) {
 		add(result.MissingField, "path is required")
 	}
 
@@ -244,6 +248,9 @@ var fieldOps = map[string]map[string]bool{
 	"new":         {"replace": true},
 	"occurrence":  {"replace": true},
 	"ws_tolerant": {"replace": true},
+	"word":        {"replace": true},
+	"regex":       {"replace": true},
+	"glob":        {"replace": true},
 	"lines":       {"replace_range": true, "delete_range": true},
 	"line":        {"insert_after": true},
 	"range_hash":  {"replace_range": true, "delete_range": true, "insert_after": true},
@@ -331,6 +338,23 @@ func parseReplace(op *Op, fields map[string]json.RawMessage, str func(string) (s
 			add(result.InvalidField, "ws_tolerant must be true or false")
 		}
 	}
+	for _, f := range []struct {
+		key string
+		to  *bool
+	}{{"word", &op.Word}, {"regex", &op.Regex}} {
+		if raw, present := fields[f.key]; present && (string(raw) == "null" || json.Unmarshal(raw, f.to) != nil) {
+			add(result.InvalidField, f.key+" must be true or false")
+		}
+	}
+	if op.Regex && op.Old != "" {
+		if _, err := regexp.Compile(op.Old); err != nil {
+			add(result.InvalidField, "old is not a valid regex: "+err.Error())
+		}
+	}
+	if (op.Word || op.Regex) && op.WSTolerant {
+		add(result.InvalidField, "ws_tolerant cannot be combined with word or regex")
+	}
+	parseGlob(op, fields, str, add)
 	if raw, present := fields["occurrence"]; present {
 		if occ, ok := parseOccurrence(raw); ok {
 			op.Occurrence = occ
@@ -340,6 +364,30 @@ func parseReplace(op *Op, fields map[string]json.RawMessage, str func(string) (s
 		if op.WSTolerant && op.Occurrence.Kind != edit.OccOnly {
 			add(result.InvalidField, `ws_tolerant needs the default occurrence "only": a tolerant match must be unique`)
 		}
+	}
+}
+
+// parseGlob reads glob, which replaces path, and makes the occurrence default to every match.
+func parseGlob(op *Op, fields map[string]json.RawMessage, str func(string) (string, bool), add func(result.Code, string)) {
+	if _, present := fields["glob"]; !present {
+		return
+	}
+	if _, hasPath := fields["path"]; hasPath {
+		add(result.InvalidField, "give path or glob, not both")
+	}
+	g, ok := str("glob")
+	switch {
+	case !ok:
+	case g == "":
+		add(result.InvalidField, "glob must not be empty")
+	case !glob.Valid(g):
+		add(result.InvalidField, "glob is not a valid pattern")
+	default:
+		op.Glob = g
+		op.Occurrence = edit.Occurrence{Kind: edit.OccAll}
+	}
+	if op.WSTolerant {
+		add(result.InvalidField, "ws_tolerant cannot be combined with glob")
 	}
 }
 
