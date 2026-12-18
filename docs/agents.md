@@ -120,6 +120,8 @@ Writes to `.git`, `.env*`, `.open-write*`; writes outside the root; follows syml
 
 ## Snippet for CLAUDE.md / AGENTS.md
 
+For where each agent (Codex, Gemini CLI, Cursor, Copilot) reads its instructions, and how to register the MCP server, see [integrations.md](integrations.md).
+
 ```markdown
 ## Editing files
 

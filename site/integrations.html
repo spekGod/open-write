@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integrations · open-write</title>
+<meta name="description" content="Using open-write with Codex, Gemini CLI, Cursor and GitHub Copilot: instructions, MCP setup and hooks.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar"><a class="brand" href="index.html">open-write</a><nav><a href="index.html">Home</a><a href="reference.html">Reference</a><a href="agents.html">For agents</a><a href="integrations.html" aria-current="page">Integrations</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/spekGod/open-write">GitHub</a></nav></div></header>
+<div class="wrap has-toc">
+<nav class="toc" aria-label="On this page"><a class="l2" href="#the-instruction-text">The instruction text</a><a class="l2" href="#codex">Codex</a><a class="l3" href="#codex-instructions">Instructions</a><a class="l3" href="#codex-mcp">MCP</a><a class="l3" href="#codex-hook">Hook</a><a class="l2" href="#gemini-cli">Gemini CLI</a><a class="l3" href="#gemini-cli-instructions">Instructions</a><a class="l3" href="#gemini-cli-mcp">MCP</a><a class="l3" href="#gemini-cli-hook">Hook</a><a class="l2" href="#cursor">Cursor</a><a class="l3" href="#cursor-instructions">Instructions</a><a class="l3" href="#cursor-mcp">MCP</a><a class="l3" href="#cursor-hook">Hook</a><a class="l2" href="#github-copilot">GitHub Copilot</a><a class="l3" href="#github-copilot-instructions">Instructions</a><a class="l3" href="#github-copilot-mcp">MCP</a><a class="l3" href="#github-copilot-hook">Hook</a></nav><main>
+<h1 id="using-open-write-with-other-agents">Using open-write with other agents</h1>
+<p>open-write works from any agent that can run a shell command, and from any agent that speaks MCP. This page shows, for Codex, Gemini CLI, Cursor and GitHub Copilot, where to put the instructions that tell the agent to use it, how to register the MCP server, and what a reminder hook can and cannot do. Claude Code is covered in the <a href="https://github.com/spekGod/open-write#readme">README</a>.</p>
+<p>Install the binary first (see the README). Every MCP entry below runs <code>open-write mcp</code>, so the binary must be on the <code>PATH</code> of the process that starts the agent.</p>
+<p><strong>Merge, do not overwrite.</strong> Each file below may already exist in your project or home directory (<code>AGENTS.md</code>, a hooks file, an MCP config, an instructions file). Add the open-write entry to the existing file. Nothing in this repository writes to your configuration for you.</p>
+<p>Agent tools change quickly. Each section ends with a <code>Verified</code> line saying which vendor pages it was checked against and when; if something does not work, check the vendor page first.</p>
+<h2 id="the-instruction-text">The instruction text</h2>
+<p>Every agent gets the same message. Put this where the agent&#x27;s section says:</p>
+<pre><code class="lang-markdown">## Changing files
+
+Use `open-write` for every file change: new files, whole-file rewrites, edits inside a file, removals, and any change that touches several files. Do not use heredocs, `cat &gt;`, `sed -i`, `tee` or the editor&#x27;s own write tools. Reading stays with `cat` and `rg`.
+
+- Run `open-write help` once: it prints every command, op, field and error code as one line of JSON.
+- Send a batch on stdin with a quoted heredoc: `open-write apply &lt;&lt;&#x27;JSON&#x27;` then `{&quot;ops&quot;:[...]}`. The whole batch applies or none of it does. Preview with `--dry-run`.
+- Read the result by `ok` and `errors[].code`, never by `msg`.
+- Line edits need a guard: `expect` or `range_hash` from `open-write hash PATH --lines A-B`.
+- `open-write undo` reverts the newest batch. Never add `--force` unless the user says so.
+- It refuses `.git`, `.env*`, paths outside the workspace root and symlinks. Do not work around that; ask the user.</code></pre>
+<p>The longer version, with recipes and error handling, is <a href="agents.html">the guide for agents</a>.</p>
+<h2 id="codex">Codex</h2>
+<h3 id="codex-instructions">Instructions</h3>
+<p>Codex reads <code>AGENTS.md</code>: <code>~/.codex/AGENTS.md</code> for every project (<code>AGENTS.override.md</code> wins if present), and <code>AGENTS.md</code> in the project root and each directory down to the working directory, closer files later. It stops adding files at <code>project_doc_max_bytes</code> (32 KiB by default). Append the instruction text above to your <code>AGENTS.md</code>.</p>
+<h3 id="codex-mcp">MCP</h3>
+<p>Either run the command, or add the table to <code>~/.codex/config.toml</code> (or to <code>.codex/config.toml</code> in a trusted project):</p>
+<pre><code class="lang-bash">codex mcp add open-write -- open-write mcp</code></pre>
+<pre><code class="lang-toml">[mcp_servers.open-write]
+command = &quot;open-write&quot;
+args = [&quot;mcp&quot;]</code></pre>
+<h3 id="codex-hook">Hook</h3>
+<p>Codex runs hooks from <code>hooks.json</code> or a <code>[hooks]</code> table in <code>config.toml</code>, in <code>~/.codex/</code> or, for a trusted project, <code>.codex/</code>. A <code>PreToolUse</code> hook gets the tool call on stdin (<code>tool_name</code> is <code>Bash</code> for shell commands and <code>apply_patch</code> for file edits) and may print <code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;PreToolUse&quot;,&quot;additionalContext&quot;:&quot;...&quot;}}</code>, which adds text for the model without blocking the call. Hooks must be reviewed and trusted with <code>/hooks</code> before they run. Exit code 2 blocks, so an open-write hook always exits 0.</p>
+<p>Verified 2026-12-18 against <a href="https://learn.chatgpt.com/docs/hooks">hooks</a>, <a href="https://learn.chatgpt.com/docs/extend/mcp?surface=cli">MCP</a> and <a href="https://learn.chatgpt.com/docs/agent-configuration/agents-md">AGENTS.md</a> (parts of these pages were read as a summary; the <code>additionalContext</code> behaviour needs a run on a real Codex install).</p>
+<h2 id="gemini-cli">Gemini CLI</h2>
+<p>Gemini CLI&#x27;s own site says it was replaced by the Antigravity CLI on 18 June 2026. The formats below are those documented for Gemini CLI at geminicli.com; check whether they still apply to the tool you use.</p>
+<h3 id="gemini-cli-instructions">Instructions</h3>
+<p>Gemini CLI reads <code>GEMINI.md</code>: <code>~/.gemini/GEMINI.md</code> for every project and <code>GEMINI.md</code> files in the workspace and its parent directories. To reuse an <code>AGENTS.md</code> instead, set <code>context.fileName</code> in <code>settings.json</code> to a list such as <code>[&quot;AGENTS.md&quot;, &quot;GEMINI.md&quot;]</code>. Append the instruction text above to <code>GEMINI.md</code>.</p>
+<h3 id="gemini-cli-mcp">MCP</h3>
+<p>Add the server to <code>.gemini/settings.json</code> (project) or <code>~/.gemini/settings.json</code> (user):</p>
+<pre><code class="lang-json">{
+  &quot;mcpServers&quot;: {
+    &quot;open-write&quot;: {
+      &quot;command&quot;: &quot;open-write&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;]
+    }
+  }
+}</code></pre>
+<p>A project&#x27;s stdio servers only connect in a folder you have trusted. An extension can carry the same <code>mcpServers</code> entry in its <code>gemini-extension.json</code>.</p>
+<h3 id="gemini-cli-hook">Hook</h3>
+<p>Hooks live under <code>&quot;hooks&quot;</code> in <code>settings.json</code>, or in <code>hooks/hooks.json</code> inside an extension. The write tools are <code>write_file</code> and <code>replace</code>, and shell commands are <code>run_shell_command</code>. A <code>BeforeTool</code> hook cannot add context for the model without blocking: its output fields are a decision, a reason and replacement arguments. An <code>AfterTool</code> hook can append <code>hookSpecificOutput.additionalContext</code> to the tool result, so a reminder can follow a raw write but cannot precede it. Output must be only the JSON on stdout, and exit code 2 blocks.</p>
+<p>Verified 2026-12-18 against <a href="https://geminicli.com/docs/cli/gemini-md/">GEMINI.md</a>, <a href="https://geminicli.com/docs/tools/mcp-server/">MCP servers</a>, <a href="https://geminicli.com/docs/extensions/reference/">extensions</a>, <a href="https://geminicli.com/docs/hooks/reference/">hooks</a> and <a href="https://geminicli.com/docs/reference/tools/">tools</a> (the <code>gemini mcp add</code> syntax and the layout of an extension&#x27;s <code>hooks/hooks.json</code> were not confirmed).</p>
+<h2 id="cursor">Cursor</h2>
+<h3 id="cursor-instructions">Instructions</h3>
+<p>Cursor reads project rules from <code>.cursor/rules/</code>. A rule needs the <code>.mdc</code> extension and front matter; with <code>alwaysApply: true</code> it is always included. Save the instruction text as <code>.cursor/rules/open-write.mdc</code>:</p>
+<pre><code class="lang-markdown">---
+description: Change files with open-write
+alwaysApply: true
+---</code></pre>
+<p>followed by the instruction text above. A plain <code>.md</code> file in that directory is ignored. Cursor also reads <code>AGENTS.md</code>.</p>
+<h3 id="cursor-mcp">MCP</h3>
+<p>Project servers go in <code>.cursor/mcp.json</code> and user-wide servers in <code>~/.cursor/mcp.json</code>:</p>
+<pre><code class="lang-json">{
+  &quot;mcpServers&quot;: {
+    &quot;open-write&quot;: {
+      &quot;command&quot;: &quot;open-write&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;]
+    }
+  }
+}</code></pre>
+<h3 id="cursor-hook">Hook</h3>
+<p>Cursor reads hooks from <code>.cursor/hooks.json</code> (project) or <code>~/.cursor/hooks.json</code>, a file with <code>&quot;version&quot;: 1</code> and a <code>hooks</code> object keyed by event, with events such as <code>beforeShellExecution</code>, <code>preToolUse</code> and <code>afterFileEdit</code>. Each hook is a command that reads JSON on stdin and prints JSON. Whether a hook can add a message for the model without blocking, and the exact field for it, could not be confirmed, so no Cursor reminder hook is shipped.</p>
+<p>Verified 2026-12-18 against secondary sources only (search summaries of Cursor&#x27;s documentation and community posts): Cursor&#x27;s own documentation pages were not readable from where this was written, because every <code>cursor.com/docs</code> address redirected to another host. Treat this section as less certain than the others and check it against <a href="https://cursor.com/docs">cursor.com/docs</a> before relying on it.</p>
+<h2 id="github-copilot">GitHub Copilot</h2>
+<h3 id="github-copilot-instructions">Instructions</h3>
+<p>Put the instruction text in <code>.github/copilot-instructions.md</code>, or in <code>AGENTS.md</code>, which VS Code, Copilot CLI and the Copilot coding agent all read. For instructions that apply to some paths only, use <code>.github/instructions/NAME.instructions.md</code> with front matter <code>applyTo: &#x27;glob&#x27;</code>.</p>
+<h3 id="github-copilot-mcp">MCP</h3>
+<p>Copilot&#x27;s native MCP file is <code>.mcp.json</code> in the workspace root (shared) or <code>~/.copilot/mcp-config.json</code> (personal, Copilot CLI), using the key <code>mcpServers</code>:</p>
+<pre><code class="lang-json">{
+  &quot;mcpServers&quot;: {
+    &quot;open-write&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;open-write&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;],
+      &quot;tools&quot;: [&quot;*&quot;]
+    }
+  }
+}</code></pre>
+<p>VS Code&#x27;s older <code>.vscode/mcp.json</code> uses the key <code>servers</code> with the same fields (without <code>tools</code>) and is documented as the legacy format.</p>
+<h3 id="github-copilot-hook">Hook</h3>
+<p>Hooks go in <code>.github/hooks/*.json</code> (repository), <code>~/.copilot/hooks/</code> (user) or a <code>hooks</code> key in <code>.github/copilot/settings.json</code>. VS Code, the Copilot app and Copilot CLI share the format. A <code>preToolUse</code> hook can only allow, deny or ask, so it cannot carry a reminder. A <code>postToolUse</code> hook can print <code>{&quot;additionalContext&quot;:&quot;...&quot;}</code>, which is appended to the tool result for the model, so a reminder can follow a raw write but cannot precede it. A <code>preToolUse</code> hook that exits non-zero denies the call.</p>
+<p>Verified 2026-12-18 against <a href="https://code.visualstudio.com/docs/agent-customization/hooks">hooks (VS Code)</a>, <a href="https://docs.github.com/en/copilot/reference/hooks-reference">hooks reference (GitHub)</a>, <a href="https://code.visualstudio.com/docs/agent-customization/custom-instructions">custom instructions</a>, <a href="https://docs.github.com/en/copilot/reference/custom-instructions-support">instruction support</a> and <a href="https://code.visualstudio.com/docs/agents/reference/mcp-configuration">MCP configuration</a> (the field names inside a shell or edit tool call were not confirmed).</p>
+</main>
+</div>
+<footer><div class="bar">MIT licensed. <a href="https://github.com/spekGod/open-write">Source on GitHub</a> · <a href="https://github.com/spekGod/open-write/releases">Releases</a></div></footer>
+</body>
+</html>

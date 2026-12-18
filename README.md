@@ -42,6 +42,10 @@ claude plugin install open-write@open-write
 
 Or inside a session: `/plugin install open-write --marketplace spekGod/open-write`.
 
+### With other agents
+
+Codex, Gemini CLI, Cursor and GitHub Copilot can use open-write through their instructions file (`AGENTS.md`, `GEMINI.md`, Cursor rules, Copilot instructions) and through `open-write mcp`. [docs/integrations.md](docs/integrations.md) has the files, MCP setup and hook notes for each.
+
 ## Quick start
 
 Create a file, overwrite one, and remove one in a single atomic batch:
