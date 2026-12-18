@@ -56,6 +56,17 @@ mv open-write_0.1.0_darwin_arm64 ~/.local/bin/open-write
 open-write version</code></pre>
 <p>Replace <code>darwin_arm64</code> with <code>darwin_amd64</code>, <code>linux_amd64</code> or <code>linux_arm64</code>. Or build from source with Go 1.25 or newer: <code>go build -o bin/open-write ./cmd/open-write</code>.</p>
 
+<h3 id="claude-code-plugin">Claude Code plugin</h3>
+<p>The plugin adds the open-write skill and a hook that reminds the agent to use open-write instead of Write, Edit and shell file writes (it never blocks). It does not include the binary, so install that first, as above.</p>
+<pre><code>claude plugin marketplace add spekGod/open-write
+claude plugin install open-write@open-write</code></pre>
+<p>Or inside a session: <code>/plugin install open-write --marketplace spekGod/open-write</code>.</p>
+
+<h3 id="mcp-server">MCP server</h3>
+<p>For agents with no shell, or that want typed tools, <code>open-write mcp</code> serves the same commands over the Model Context Protocol on stdin and stdout. It needs the binary on your <code>PATH</code>. Register it with Claude Code:</p>
+<pre><code>claude mcp add open-write -- open-write mcp</code></pre>
+<p>Other MCP clients run the command <code>open-write mcp</code> as a stdio server. Add <code>--root DIR</code> to fix the workspace root. The tools are <code>apply</code>, <code>undo</code>, <code>redo</code>, <code>journal</code>, <code>hash</code> and <code>help</code>, and each returns the same one line of JSON as its command. See <a href="https://github.com/spekGod/open-write/blob/main/docs/reference.md">the reference</a> for details.</p>
+
 <h2 id="agents">Using it as an agent</h2>
 <p>Run <code>open-write help</code> for the whole command, op and error-code surface as one line of JSON. The <a href="agents.html">guide for agents</a> has recipes, retry handling and a snippet for <code>CLAUDE.md</code> or <code>AGENTS.md</code>, and the repository ships a <a href="https://github.com/spekGod/open-write/blob/main/skills/open-write/SKILL.md">Claude Code skill</a> that teaches an agent when and how to use it.</p>
 <p>How does it compare with plain shell tools? See the <a href="benchmarks.html">benchmarks</a>, which include the cases where it is not faster.</p>
