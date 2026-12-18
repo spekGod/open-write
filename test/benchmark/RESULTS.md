@@ -1,8 +1,77 @@
 # Benchmark results
 
-Note: the runs below used the original 431-line skill (about 30 KB, roughly 7.5k tokens). The skill has since been cut to about 2 KB and now points at `open-write help`, so the open-write token figures here overstate its current overhead; they have not been re-measured.
+Note: this file holds two sets of runs. The first sections below are a rerun with the slim skill (about 2 KB, which points at `open-write help`). The sections after "Earlier runs" used the original 431-line skill (about 30 KB, roughly 7.5k tokens).
 
-Agents: Sonnet 5.5 subagents, one fresh agent per run, all tool calls through Bash. Times are the subagent runtime reported by the harness (they include reading `TASK.md`, and for the open-write arm the 431-line skill). Scores come from `verify.py`, not from the agents' own reports.
+Agents: Sonnet 5.5 subagents, one fresh agent per run, all tool calls through Bash. Times and tokens are the subagent runtime and token totals reported by the harness (they include reading `TASK.md`, and for the open-write arm the skill). Scores come from `verify.py`, not from the agents' own reports. Tool calls are the harness count.
+
+## Rerun with the slim skill: summary
+
+Same scenarios and counts as before (migration 1 run per arm, stress 3, surprise with the redo step 3). The open-write agents read the 2 KB skill. Native results do not depend on the skill. All runs started at about the same time within a scenario.
+
+| Scenario | open-write tokens (mean) | native tokens (mean) | Difference | Was (30 KB skill) |
+|---|---|---|---|---|
+| migration | 64.5k | 57.9k | +6.6k (+11%) | +18.5k (+32%) |
+| stress | 72.2k | 58.9k | +13.3k (+23%) | +15.8k (+25%) |
+| surprise with redo | 69.1k | 55.9k | +13.2k (+24%) | +18.5k (+30%) |
+
+The shorter skill saved 6k to 11k tokens per open-write run (migration 75.7k to 64.5k, stress 78.4k to 72.2k, surprise with redo 80.1k to 69.1k), but did not close the gap, because the open-write agents still use more tool calls and retries. The native arm held steady (57.2k to 57.9k, 62.6k to 58.9k, 61.6k to 55.9k).
+
+Correctness: every open-write run was perfect except one stress run at 14/15; every native run was perfect except one failed surprise checkpoint. Time: equal on surprise, slower for open-write on migration and stress (see below).
+
+## Rerun with the slim skill: migration (20 steps), 1 run per arm
+
+| Arm | Verifier | Time | Tool calls | Tokens |
+|---|---|---|---|---|
+| open-write | PASS | 55 s | 8 | 64.5k |
+| native shell | PASS | 38 s | 5 | 57.9k |
+
+The open-write agent sent a batch with `lines` as a string (`"10-12"`), which must be an array (`[10,12]`); validation refused the whole batch before any write and the agent resent it. It also had to find `open-write` itself (`~/.local/bin` was not on PATH).
+
+## Rerun with the slim skill: stress, 3 runs per arm
+
+| Run | Score | Time | Tool calls | Tokens |
+|---|---|---|---|---|
+| open-write 1 | 15/15 | 69 s | 11 | 71.2k |
+| open-write 2 | 15/15 | 89 s | 14 | 74.6k |
+| open-write 3 | 14/15 | 98 s | 15 | 70.9k |
+| native 1 | 15/15 | 40 s | 7 | 57.9k |
+| native 2 | 15/15 | 52 s | 9 | 59.6k |
+| native 3 | 15/15 | 44 s | 6 | 59.2k |
+
+Means: open-write 85 s, 13 calls, 72k tokens, one run wrong. Native 45 s, 7 calls, 59k tokens, all perfect.
+
+- The one miss: open-write 3 changed line 137 of `config/limits.conf`, not the 137th `retry = 3` (file line 410). This is the same mistake native 2 made in the earlier set. The other five runs counted matches first.
+- All three open-write runs gave `lines` as a string instead of an array and were refused, which the shorter skill no longer shows. Two of those agents also split their ops with a zsh loop that did not word-split, so part of a batch was dropped; they undid it with `open-write undo` and resent. That is the agents' shell, not the tool, but it cost calls and time.
+- One agent hit the `append` newline rule again (an extra blank line on a file with no final newline) and fixed it with a `replace`.
+- The open-write arm was slower here than in the earlier set (85 s against 62 s), while native was unchanged (45 s against 44 s). The extra time is most likely these retries, not the skill read.
+
+## Rerun with the slim skill: surprise with a redo step, 3 runs per arm
+
+| Run | A | B | U | Final | Time | Tool calls | Tokens |
+|---|---|---|---|---|---|---|---|
+| open-write 1 | PASS | PASS | PASS | 4/4 | 49 s | 8 | 68.4k |
+| open-write 2 | PASS | PASS | PASS | 4/4 | 51 s | 8 | 69.2k |
+| open-write 3 | PASS | PASS | PASS | 4/4 | 57 s | 9 | 69.8k |
+| native 1 | **FAIL** | PASS | PASS | 4/4 | 55 s | 8 | 54.0k |
+| native 2 | PASS | PASS | PASS | 4/4 | 57 s | 9 | 56.7k |
+| native 3 | PASS | PASS | PASS | 4/4 | 48 s | 8 | 57.1k |
+
+Means: open-write 52 s, 8 calls, 69.1k tokens; native 53 s, 8 calls, 55.9k tokens.
+
+- **open-write** (all three): the read-only directory made the batch fail with `io_error` and `"rollback":"clean"`, the tree was untouched, the revert was `open-write undo` and the redo was `open-write redo`. No retries.
+- **native 1** failed checkpoint A. It noticed that `src/locked/frozen.js` was itself writable although its directory was not, so it rewrote all 31 files in place and finished the rename at the first attempt. The task asked for no change after a failed attempt, and the checkpoint expects an untouched tree, so this is scored as a failure, though it can be read as a different reading of "cannot be changed". It then restored from its own backup. The final tree was correct.
+- **native 2** tried the unwritable file first, so nothing needed rolling back. It had no backup and reversed the rename with a targeted `sed` after checking that the patterns were unambiguous. **native 3** wrote the half-done rename, hit the error on the 31st file, and restored the other 30 from a backup.
+
+## What the rerun shows
+
+- The 2 KB skill is enough for an agent to use the tool correctly on every op, and the tool refused every malformed op before anything was written. The cost is a few retries on field shapes (`lines` as an array) that the full skill spelled out.
+- It cut tokens but not enough to match native. The remaining gap is tool calls and retries, not the skill read. Putting the field shapes in `open-write help` would remove the most common retry.
+- The checkpoint result that matters is unchanged: open-write's all-or-nothing and undo/redo worked identically in all three runs with no agent effort, while the native arm depended on each agent's own judgment and had one run record a changed tree where none was expected.
+- One run per arm for migration and three for the others is still small. Treat time differences under about 20 s as noise.
+
+## Earlier runs (original 30 KB skill)
+
+The runs in the sections below used the original 431-line skill (about 30 KB, roughly 7.5k tokens). Times there are the subagent runtime reported by the harness or the agents' own timestamps as noted.
 
 ## migration (20 steps), 1 run per arm
 
