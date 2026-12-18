@@ -29,6 +29,17 @@ go build -o bin/open-write ./cmd/open-write
 
 Put `bin/open-write` on your `PATH`.
 
+### As a Claude Code plugin
+
+The plugin adds the open-write skill and a hook that reminds the agent to use open-write instead of Write, Edit and shell file writes (it never blocks). It does not include the binary, so install that first, as above.
+
+```bash
+claude plugin marketplace add spekGod/open-write
+claude plugin install open-write@open-write
+```
+
+Or inside a session: `/plugin install open-write --marketplace spekGod/open-write`.
+
 ## Quick start
 
 Create a file, overwrite one, and remove one in a single atomic batch:
@@ -140,7 +151,7 @@ This is milestones 1 to 4 of the [design](docs/superpowers/specs/2026-12-17-open
 
 - [Reference](docs/reference.md): the full batch format, results, error codes and rules.
 - [Guide for AI agents](docs/agents.md): recipes, retry handling and a snippet to paste into `CLAUDE.md` or `AGENTS.md`.
-- [Claude Code skill](skills/open-write/SKILL.md): teaches an agent when and how to use open-write. Install with `mkdir -p ~/.claude/skills/open-write && cp skills/open-write/SKILL.md ~/.claude/skills/open-write/`.
+- [Claude Code skill](skills/open-write/SKILL.md): teaches an agent when and how to use open-write. Install it with the plugin (see Install), or by hand with `mkdir -p ~/.claude/skills/open-write && cp skills/open-write/SKILL.md ~/.claude/skills/open-write/`.
 - Tests: `go test ./...` runs the unit tests and the end-to-end suite in `test/integration/`, which drives the real binary.
 
 ## License

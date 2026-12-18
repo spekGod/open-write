@@ -1,0 +1,10 @@
+{
+  "name": "open-write",
+  "description": "Use the open-write CLI to create, edit in place and remove files safely: atomic batches, guarded edits and an undo journal.",
+  "version": "0.1.0",
+  "author": { "name": "spekGod" },
+  "homepage": "https://spekgod.github.io/open-write/",
+  "repository": "https://github.com/spekGod/open-write",
+  "license": "MIT",
+  "keywords": ["files", "editing", "cli", "undo"]
+}

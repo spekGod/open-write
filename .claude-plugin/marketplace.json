@@ -1,0 +1,12 @@
+{
+  "name": "open-write",
+  "description": "The open-write plugin for Claude Code",
+  "owner": { "name": "spekGod" },
+  "plugins": [
+    {
+      "name": "open-write",
+      "source": "./",
+      "description": "Skill and reminder hook for the open-write CLI: safe, atomic, undoable file edits."
+    }
+  ]
+}
