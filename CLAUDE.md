@@ -6,7 +6,7 @@ open-write is a Go CLI (`github.com/spekGod/open-write`, standard library only, 
 
 ## Edit files with open-write, not the built-in tools
 
-This repo's own tool is the required way to change files here, including this file. Use it instead of the Write and Edit tools, heredocs, `cat >`, `echo >`, `sed -i` or `tee`. The skill at `skills/open-write/SKILL.md` has the full usage; the essentials:
+This repo's own tool is the required way to change files here, including this file. Use it instead of the Write and Edit tools, heredocs, `cat >`, `echo >`, `sed -i` or `tee`. A hook in `.claude/settings.json` reminds you of this on every Write, Edit and shell file write (it never blocks). The skill at `skills/open-write/SKILL.md` is deliberately short: it holds the rules and points at `open-write help` for every op, field and error code. The essentials:
 
 ```bash
 ~/.local/bin/open-write apply <<'JSON'          # several ops, all or nothing

@@ -1,5 +1,7 @@
 # Benchmark results
 
+Note: the runs below used the original 431-line skill (about 30 KB, roughly 7.5k tokens). The skill has since been cut to about 2 KB and now points at `open-write help`, so the open-write token figures here overstate its current overhead; they have not been re-measured.
+
 Agents: Sonnet 5.5 subagents, one fresh agent per run, all tool calls through Bash. Times are the subagent runtime reported by the harness (they include reading `TASK.md`, and for the open-write arm the 431-line skill). Scores come from `verify.py`, not from the agents' own reports.
 
 ## migration (20 steps), 1 run per arm
